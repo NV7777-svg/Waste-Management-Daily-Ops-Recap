@@ -1,0 +1,88 @@
+// 06_lowest_demand_zones.dax  |  Flow action: Query - Lowest 5 Zones
+// Sanitized portfolio copy. Scope values are generic (North Campus / NC-).
+
+DEFINE
+
+    /* =========================================================
+       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<
+       (NORTH CAMPUS)
+       A can is IN SCOPE when EITHER
+         - 'Can Locations'[Site] matches a value in _ScopeSiteValues
+           (case-insensitive), OR
+         - 'Can Locations'[Can Name] starts with a prefix in
+           _ScopeNamePrefixes (case-insensitive, after TRIM).
+       ASSUMED VALUES - confirm with diagnostic_site_values.dax.
+       To use the Site column only:  set _ScopeNamePrefixes = { "~" }
+       To use prefixes only:         set _ScopeSiteValues   = { "~" }
+       ========================================================= */
+
+    VAR _ScopeSiteValues =
+        { "North Campus" }
+
+    VAR _ScopeNamePrefixes =
+        { "NC-" }
+
+    VAR _SiteCans =
+        FILTER (
+            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),
+            VAR _ScopeCanName =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], "" ) ) )
+            VAR _ScopeSite =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], "" ) ) )
+            RETURN
+                NOT ISEMPTY (
+                    FILTER (
+                        _ScopeSiteValues,
+                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite
+                            && _ScopeSite <> ""
+                    )
+                )
+                    || NOT ISEMPTY (
+                        FILTER (
+                            _ScopeNamePrefixes,
+                            LEN ( TRIM ( [Value] ) ) > 0
+                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )
+                                    = UPPER ( TRIM ( [Value] ) )
+                        )
+                    )
+        )
+
+    VAR _Yesterday =
+        TODAY () - 1
+
+    VAR _ZoneData =
+        CALCULATETABLE (
+            SUMMARIZECOLUMNS (
+                'Can Locations'[Zone],
+                "Collections", [Fullness Collections]
+            ),
+            REMOVEFILTERS ( 'Calendar' ),
+            TREATAS (
+                { _Yesterday },
+                'Daily Collection Activity - CLEAN'[Date]
+            ),
+            _SiteCans
+        )
+
+    VAR _ValidZones =
+        FILTER (
+            _ZoneData,
+            NOT ISBLANK ( 'Can Locations'[Zone] )
+                && NOT ISBLANK ( [Collections] )
+                && [Collections] > 0
+        )
+
+    VAR _Bottom5 =
+        TOPN (
+            5,
+            _ValidZones,
+            [Collections], ASC,
+            'Can Locations'[Zone], ASC
+        )
+
+EVALUATE
+    _Bottom5
+
+ORDER BY
+    [Collections] ASC,
+    'Can Locations'[Zone] ASC

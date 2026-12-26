@@ -1,0 +1,775 @@
+{
+  "name": "00000000-0000-0000-0000-000000000001",
+  "id": "/providers/Microsoft.Flow/flows/00000000-0000-0000-0000-000000000001",
+  "type": "Microsoft.Flow/flows",
+  "properties": {
+    "apiId": "/providers/Microsoft.PowerApps/apis/shared_logicflows",
+    "displayName": "NC - Daily Compacting Can Operations Recap",
+    "definition": {
+      "metadata": {
+        "workflowEntityId": null,
+        "processAdvisorMetadata": null,
+        "flowChargedByPaygo": null,
+        "flowclientsuspensionreason": "None",
+        "flowclientsuspensiontime": null,
+        "flowclientsuspensionreasondetails": null,
+        "creator": {
+          "id": "<YOUR_USER_OBJECT_ID>",
+          "type": "User",
+          "tenantId": "<YOUR_TENANT_ID>"
+        },
+        "provisioningMethod": "FromDefinition",
+        "failureAlertSubscription": true,
+        "clientLastModifiedTime": "2026-12-01T17:14:04.004671Z",
+        "lastModifiedBy": "<YOUR_USER_OBJECT_ID>",
+        "clientCreatedTime": "2026-09-01T18:51:18Z",
+        "connectionKeySavedTimeKey": "2026-12-01T17:14:04.004671Z",
+        "creationSource": null,
+        "modifiedSources": "Portal"
+      },
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "undefined",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "recurrence": {
+            "frequency": "Day",
+            "interval": 1,
+            "timeZone": "Eastern Standard Time",
+            "schedule": {
+              "hours": [
+                "5"
+              ],
+              "minutes": [
+                30
+              ]
+            },
+            "startTime": "2026-10-10T02:25:41Z"
+          },
+          "evaluatedRecurrence": {
+            "frequency": "Day",
+            "interval": 1,
+            "timeZone": "Eastern Standard Time",
+            "schedule": {
+              "hours": [
+                "5"
+              ],
+              "minutes": [
+                30
+              ]
+            },
+            "startTime": "2026-10-10T02:25:41Z"
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000010"
+          },
+          "type": "Recurrence"
+        }
+      },
+      "actions": {
+        "Query_-_Daily_KPIs": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000011"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "groupid": "<YOUR_POWERBI_WORKSPACE_ID>",
+              "datasetid": "<YOUR_POWERBI_DATASET_ID>",
+              "specification/query": "DEFINE\n\n    /* =========================================================\n       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<\n       (NORTH CAMPUS)\n       A can is IN SCOPE when EITHER\n         - 'Can Locations'[Site] matches a value in _ScopeSiteValues\n           (case-insensitive), OR\n         - 'Can Locations'[Can Name] starts with a prefix in\n           _ScopeNamePrefixes (case-insensitive, after TRIM).\n       ASSUMED VALUES - confirm with diagnostic_site_values.dax.\n       To use the Site column only:  set _ScopeNamePrefixes = { \"~\" }\n       To use prefixes only:         set _ScopeSiteValues   = { \"~\" }\n       ========================================================= */\n\n    VAR _ScopeSiteValues =\n        { \"North Campus\" }\n\n    VAR _ScopeNamePrefixes =\n        { \"NC-\" }\n\n    VAR _SiteCans =\n        FILTER (\n            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),\n            VAR _ScopeCanName =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], \"\" ) ) )\n            VAR _ScopeSite =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], \"\" ) ) )\n            RETURN\n                NOT ISEMPTY (\n                    FILTER (\n                        _ScopeSiteValues,\n                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite\n                            && _ScopeSite <> \"\"\n                    )\n                )\n                    || NOT ISEMPTY (\n                        FILTER (\n                            _ScopeNamePrefixes,\n                            LEN ( TRIM ( [Value] ) ) > 0\n                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )\n                                    = UPPER ( TRIM ( [Value] ) )\n                        )\n                    )\n        )\n\n\n    /* =========================================================\n       REPORT DATES\n       ========================================================= */\n\n    VAR _ReportDate =\n        TODAY () - 1\n\n    VAR _PriorDate =\n        _ReportDate - 1\n\n    VAR _NextDate =\n        _ReportDate + 1\n\n\n    /* =========================================================\n       WEEK WINDOW\n       Sunday = Start of Week\n       Saturday = End of Week\n       ========================================================= */\n\n    VAR _WeekStart =\n        _ReportDate - WEEKDAY ( _ReportDate, 1 ) + 1\n\n\n    /* =========================================================\n       ACTIVE CANS\n       Unique Serial Numbers\n       ========================================================= */\n\n    VAR _ActiveCans =\n        CALCULATE (\n            DISTINCTCOUNT ( 'Can Locations'[Serial] ),\n            FILTER (\n                'Can Locations',\n                NOT ISBLANK ( 'Can Locations'[Serial] )\n            ),\n            _SiteCans\n        )\n\n\n    /* =========================================================\n       YESTERDAY - FULLNESS\n       ========================================================= */\n\n    VAR _FullnessCollections =\n        CALCULATE (\n            [Fullness Collections],\n            REMOVEFILTERS ( 'Calendar' ),\n            TREATAS (\n                { _ReportDate },\n                'Daily Collection Activity - CLEAN'[Date]\n            ),\n            _SiteCans\n        )\n\n\n    /* =========================================================\n       YESTERDAY - AGED\n       ========================================================= */\n\n    VAR _AgedCollections =\n        CALCULATE (\n            [Total Collections],\n            REMOVEFILTERS ( 'Calendar' ),\n            TREATAS (\n                { _ReportDate },\n                'Daily Collection Activity - CLEAN'[Date]\n            ),\n            'Daily Collection Activity - CLEAN'[Reason] = \"Age\",\n            _SiteCans\n        )\n\n\n    /* =========================================================\n       YESTERDAY - GUEST USES\n       API V2 interval values\n       ========================================================= */\n\n    VAR _GuestUses =\n        CALCULATE (\n            SUM ( 'Can Metrics'[Hopper Count] ),\n            REMOVEFILTERS ( 'Calendar' ),\n            _SiteCans,\n            'Can Metrics'[Metric Method] = \"API V2 Collection Interval\",\n            'Can Metrics'[Message Time] >= _ReportDate,\n            'Can Metrics'[Message Time] < _NextDate\n        )\n\n\n    /* =========================================================\n       PRIOR DAY FULLNESS\n       ========================================================= */\n\n    VAR _PriorFullnessCollections =\n        CALCULATE (\n            [Fullness Collections],\n            REMOVEFILTERS ( 'Calendar' ),\n            TREATAS (\n                { _PriorDate },\n                'Daily Collection Activity - CLEAN'[Date]\n            ),\n            _SiteCans\n        )\n\n\n    /* =========================================================\n       FULLNESS TREND %\n       ========================================================= */\n\n    VAR _FullnessTrendPct =\n        IF (\n            NOT ISBLANK ( _PriorFullnessCollections )\n                && _PriorFullnessCollections <> 0,\n            DIVIDE (\n                _FullnessCollections - _PriorFullnessCollections,\n                _PriorFullnessCollections\n            )\n        )\n\n\n    /* =========================================================\n       FULLNESS TREND COUNT\n       Signed collection-count change vs the prior day.\n       Blank when the prior day is blank or zero, so the\n       display can show an em dash instead of a fake change.\n       ========================================================= */\n\n    VAR _FullnessTrendCount =\n        IF (\n            NOT ISBLANK ( _PriorFullnessCollections )\n                && _PriorFullnessCollections <> 0,\n            _FullnessCollections - _PriorFullnessCollections\n        )\n\n    /* =========================================================\n       FULLNESS TREND DIRECTION\n       ========================================================= */\n\n    VAR _FullnessTrendDirection =\n        SWITCH (\n            TRUE (),\n            ISBLANK ( _FullnessTrendCount ), \"Flat\",\n            _FullnessTrendCount > 0, \"Up\",\n            _FullnessTrendCount < 0, \"Down\",\n            \"Flat\"\n        )\n\n    /* =========================================================\n       FULLNESS TREND DISPLAY\n       Count change, not a percentage.\n       Examples: \"▲ 12 vs prior day\", \"▼ 12 vs prior day\",\n       \"— vs prior day\" (no / zero prior-day collections),\n       \"— 0 vs prior day\" (prior day exists and the change is 0).\n       ========================================================= */\n\n    VAR _FullnessTrendText =\n        SWITCH (\n            TRUE (),\n\n            ISBLANK ( _FullnessTrendCount ),\n                \"— vs prior day\",\n\n            _FullnessTrendCount > 0,\n                \"▲ \"\n                    & FORMAT (\n                        ABS ( _FullnessTrendCount ),\n                        \"#,##0\"\n                    )\n                    & \" vs prior day\",\n\n            _FullnessTrendCount < 0,\n                \"▼ \"\n                    & FORMAT (\n                        ABS ( _FullnessTrendCount ),\n                        \"#,##0\"\n                    )\n                    & \" vs prior day\",\n\n            \"— 0 vs prior day\"\n        )\n\n\n    /* =========================================================\n       CURRENT WEEK DATES\n       Sunday through Report Date\n       ========================================================= */\n\n    VAR _WeekDates =\n        FILTER (\n            ALL ( 'Daily Collection Activity - CLEAN'[Date] ),\n            'Daily Collection Activity - CLEAN'[Date] >= _WeekStart\n                && 'Daily Collection Activity - CLEAN'[Date] <= _ReportDate\n        )\n\n\n    /* =========================================================\n       DAILY COLLECTION TOTALS FOR CURRENT WEEK\n\n       Highest This Week =\n       Fullness + Age\n       ========================================================= */\n\n    VAR _WeekDailyTotals =\n        CALCULATETABLE (\n            SUMMARIZECOLUMNS (\n                'Daily Collection Activity - CLEAN'[Date],\n\n                \"WeekCollections\",\n                    CALCULATE (\n                        COUNTROWS (\n                            'Daily Collection Activity - CLEAN'\n                        ),\n                        'Daily Collection Activity - CLEAN'[Reason]\n                            IN { \"Fullness\", \"Age\" }\n                    )\n            ),\n\n            REMOVEFILTERS ( 'Calendar' ),\n\n            _WeekDates,\n\n            _SiteCans\n        )\n\n\n    /* =========================================================\n       REMOVE EMPTY DAYS\n       ========================================================= */\n\n    VAR _ValidWeekDays =\n        FILTER (\n            _WeekDailyTotals,\n            NOT ISBLANK ( [WeekCollections] )\n                && [WeekCollections] > 0\n        )\n\n\n    /* =========================================================\n       HIGHEST DAY THIS WEEK\n\n       Tie breaker:\n       Most recent date wins\n       ========================================================= */\n\n    VAR _HighestWeekDay =\n        TOPN (\n            1,\n            _ValidWeekDays,\n            [WeekCollections], DESC,\n            'Daily Collection Activity - CLEAN'[Date], DESC\n        )\n\n\n    /* =========================================================\n       HIGHEST WEEK COLLECTION COUNT\n       ========================================================= */\n\n    VAR _WeekHighCollections =\n        MAXX (\n            _HighestWeekDay,\n            [WeekCollections]\n        )\n\n\n    /* =========================================================\n       HIGHEST WEEK DATE\n       ========================================================= */\n\n    VAR _WeekHighDate =\n        MAXX (\n            _HighestWeekDay,\n            'Daily Collection Activity - CLEAN'[Date]\n        )\n\n\n    /* =========================================================\n       HIGHEST WEEK DATE LABEL\n       Example: Mon, Sep 14\n       ========================================================= */\n\n    VAR _WeekHighDateLabel =\n        IF (\n            NOT ISBLANK ( _WeekHighDate ),\n            FORMAT (\n                _WeekHighDate,\n                \"ddd, MMM d\"\n            ),\n            \"—\"\n        )\n\n\n/* =============================================================\n   OUTPUT\n   ============================================================= */\n\nEVALUATE\n\nROW (\n\n    \"ReportDate\",\n        _ReportDate,\n\n    \"ActiveCans\",\n        COALESCE ( _ActiveCans, 0 ),\n\n    \"FullnessCollections\",\n        COALESCE ( _FullnessCollections, 0 ),\n\n    \"AgedCollections\",\n        COALESCE ( _AgedCollections, 0 ),\n\n    \"GuestUses\",\n        COALESCE ( _GuestUses, 0 ),\n\n    \"PriorFullnessCollections\",\n        COALESCE ( _PriorFullnessCollections, 0 ),\n\n    \"FullnessTrendPct\",\n        _FullnessTrendPct,\n\n    \"FullnessTrendDirection\",\n        _FullnessTrendDirection,\n\n    \"FullnessTrendText\",\n        _FullnessTrendText,\n\n    \"WeekHighCollections\",\n        COALESCE ( _WeekHighCollections, 0 ),\n\n    \"WeekHighDate\",\n        _WeekHighDate,\n\n    \"WeekHighDateLabel\",\n        _WeekHighDateLabel\n)",
+              "specification/serializerSettings/includeNulls": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+              "connectionName": "shared_powerbi",
+              "operationId": "ExecuteDatasetQuery"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Query_-_Zones": {
+          "runAfter": {
+            "Query_-_Daily_KPIs": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000012"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "groupid": "<YOUR_POWERBI_WORKSPACE_ID>",
+              "datasetid": "<YOUR_POWERBI_DATASET_ID>",
+              "specification/query": "DEFINE\n\n    /* =========================================================\n       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<\n       (NORTH CAMPUS)\n       A can is IN SCOPE when EITHER\n         - 'Can Locations'[Site] matches a value in _ScopeSiteValues\n           (case-insensitive), OR\n         - 'Can Locations'[Can Name] starts with a prefix in\n           _ScopeNamePrefixes (case-insensitive, after TRIM).\n       ========================================================= */\n\n    VAR _ScopeSiteValues =\n        { \"North Campus\" }\n\n    VAR _ScopeNamePrefixes =\n        { \"NC-\" }\n\n    VAR _SiteCans =\n        FILTER (\n            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),\n            VAR _ScopeCanName =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], \"\" ) ) )\n            VAR _ScopeSite =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], \"\" ) ) )\n            RETURN\n                NOT ISEMPTY (\n                    FILTER (\n                        _ScopeSiteValues,\n                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite\n                            && _ScopeSite <> \"\"\n                    )\n                )\n                    || NOT ISEMPTY (\n                        FILTER (\n                            _ScopeNamePrefixes,\n                            LEN ( TRIM ( [Value] ) ) > 0\n                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )\n                                    = UPPER ( TRIM ( [Value] ) )\n                        )\n                    )\n        )\n\nVAR _Yesterday = TODAY () - 1\nVAR _YesterdayByZone =\n CALCULATETABLE (\n SUMMARIZECOLUMNS ( 'Can Locations'[Zone], \"Collections\", COUNTROWS ( 'Daily Collection Activity - CLEAN' ) ),\n REMOVEFILTERS ( 'Calendar' ),\n TREATAS ( { _Yesterday }, 'Daily Collection Activity - CLEAN'[Date] ),\n 'Daily Collection Activity - CLEAN'[Reason] = \"Fullness\",\n _SiteCans\n )\nVAR _Mapped =\n ADDCOLUMNS (\n _YesterdayByZone,\n \"OperationalArea\",\n VAR _Zone = 'Can Locations'[Zone]\n VAR _Area =\n CALCULATE (\n MAX ( 'Can Locations'[Site Operational Area] ),\n _SiteCans,\n 'Can Locations'[Zone] = _Zone\n )\n RETURN COALESCE ( _Area, \"North Campus\" )\n )\nVAR _HourlyDay =\n CALCULATETABLE (\n SUMMARIZECOLUMNS (\n 'Can Locations'[Zone],\n 'Daily Collection Activity - CLEAN'[Hour],\n \"PeakCollections\", COUNTROWS ( 'Daily Collection Activity - CLEAN' )\n ),\n REMOVEFILTERS ( 'Calendar' ),\n TREATAS ( { _Yesterday }, 'Daily Collection Activity - CLEAN'[Date] ),\n 'Daily Collection Activity - CLEAN'[Reason] = \"Fullness\",\n _SiteCans\n )\nVAR _WithPeakHour =\n ADDCOLUMNS (\n _Mapped,\n \"PeakHour\",\n VAR _CurrentZone = 'Can Locations'[Zone]\n VAR _ZoneHours =\n FILTER (\n _HourlyDay,\n 'Can Locations'[Zone] = _CurrentZone\n && NOT ISBLANK ( 'Daily Collection Activity - CLEAN'[Hour] )\n && NOT ISBLANK ( [PeakCollections] )\n && [PeakCollections] > 0\n )\n VAR _TopHour = TOPN ( 1, _ZoneHours, [PeakCollections], DESC, 'Daily Collection Activity - CLEAN'[Hour], ASC )\n RETURN MAXX ( _TopHour, 'Daily Collection Activity - CLEAN'[Hour] )\n )\nVAR _WithPeakStart =\n ADDCOLUMNS (\n _WithPeakHour,\n \"PeakStart\",\n VAR _PeakHour = [PeakHour]\n VAR _NextHour = MOD ( _PeakHour + 1, 24 )\n VAR _StartDisplayHour = SWITCH ( TRUE (), _PeakHour = 0, 12, _PeakHour > 12, _PeakHour - 12, _PeakHour )\n VAR _EndDisplayHour = SWITCH ( TRUE (), _NextHour = 0, 12, _NextHour > 12, _NextHour - 12, _NextHour )\n VAR _StartPeriod = IF ( _PeakHour < 12, \"AM\", \"PM\" )\n VAR _EndPeriod = IF ( _NextHour < 12, \"AM\", \"PM\" )\n RETURN\n IF (\n ISBLANK ( _PeakHour ),\n \"—\",\n FORMAT ( _StartDisplayHour, \"0\" ) & \" \" & _StartPeriod & \" - \" & FORMAT ( _EndDisplayHour, \"0\" ) & \" \" & _EndPeriod\n )\n )\nVAR _ValidZones =\n FILTER (\n _WithPeakStart,\n NOT ISBLANK ( 'Can Locations'[Zone] ) && NOT ISBLANK ( [Collections] ) && [Collections] > 0\n )\nVAR _AreaTotals =\n GROUPBY ( _ValidZones, [OperationalArea], \"AreaCollections\", SUMX ( CURRENTGROUP (), [Collections] ) )\nVAR _WithAreaTotals =\n ADDCOLUMNS (\n _ValidZones,\n \"AreaCollections\",\n VAR _CurrentArea = [OperationalArea]\n RETURN MAXX ( FILTER ( _AreaTotals, [OperationalArea] = _CurrentArea ), [AreaCollections] )\n )\n\nEVALUATE\nSELECTCOLUMNS (\n _WithAreaTotals,\n \"OperationalArea\", [OperationalArea],\n \"Zone\", 'Can Locations'[Zone],\n \"Collections\", [Collections],\n \"PeakStart\", [PeakStart],\n \"AreaCollections\", [AreaCollections]\n)\nORDER BY [AreaCollections] DESC, [OperationalArea] ASC, [Collections] DESC, [Zone] ASC",
+              "specification/serializerSettings/includeNulls": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+              "connectionName": "shared_powerbi",
+              "operationId": "ExecuteDatasetQuery"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Query_-_Hours": {
+          "runAfter": {
+            "Apply_to_each_-_Zones": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000013"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "groupid": "<YOUR_POWERBI_WORKSPACE_ID>",
+              "datasetid": "<YOUR_POWERBI_DATASET_ID>",
+              "specification/query": "DEFINE\n\n    /* =========================================================\n       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<\n       (NORTH CAMPUS)\n       A can is IN SCOPE when EITHER\n         - 'Can Locations'[Site] matches a value in _ScopeSiteValues\n           (case-insensitive), OR\n         - 'Can Locations'[Can Name] starts with a prefix in\n           _ScopeNamePrefixes (case-insensitive, after TRIM).\n       ASSUMED VALUES - confirm with diagnostic_site_values.dax.\n       To use the Site column only:  set _ScopeNamePrefixes = { \"~\" }\n       To use prefixes only:         set _ScopeSiteValues   = { \"~\" }\n       ========================================================= */\n\n    VAR _ScopeSiteValues =\n        { \"North Campus\" }\n\n    VAR _ScopeNamePrefixes =\n        { \"NC-\" }\n\n    VAR _SiteCans =\n        FILTER (\n            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),\n            VAR _ScopeCanName =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], \"\" ) ) )\n            VAR _ScopeSite =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], \"\" ) ) )\n            RETURN\n                NOT ISEMPTY (\n                    FILTER (\n                        _ScopeSiteValues,\n                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite\n                            && _ScopeSite <> \"\"\n                    )\n                )\n                    || NOT ISEMPTY (\n                        FILTER (\n                            _ScopeNamePrefixes,\n                            LEN ( TRIM ( [Value] ) ) > 0\n                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )\n                                    = UPPER ( TRIM ( [Value] ) )\n                        )\n                    )\n        )\n\n    VAR _Yesterday =\n        TODAY () - 1\n\n    VAR _Hours =\n        UNION (\n            ROW ( \"Value\", 0 ),\n            GENERATESERIES ( 6, 23, 1 )\n        )\n\n    VAR _HourlyBase =\n        ADDCOLUMNS (\n            _Hours,\n\n            \"Hour\",\n                [Value],\n\n            \"HourLabel\",\n                VAR _Hour = [Value]\n                VAR _DisplayHour =\n                    SWITCH (\n                        TRUE (),\n                        _Hour = 0, 12,\n                        _Hour > 12, _Hour - 12,\n                        _Hour\n                    )\n                VAR _Period =\n                    IF ( _Hour < 12, \"AM\", \"PM\" )\n                RETURN\n                    IF (\n                        _Hour = 0,\n                        \"12A–5A\",\n                        FORMAT ( _DisplayHour, \"0\" )\n                            & \" \"\n                            & _Period\n                    ),\n\n            \"Fullness\",\n                VAR _CurrentHour = [Value]\n                RETURN\n                    COALESCE (\n                        IF (\n                            _CurrentHour = 0,\n                            CALCULATE (\n                            COUNTROWS (\n                                'Daily Collection Activity - CLEAN'\n                            ),\n                            REMOVEFILTERS ( 'Calendar' ),\n                            TREATAS (\n                                { _Yesterday },\n                                'Daily Collection Activity - CLEAN'[Date]\n                            ),\n                            TREATAS (\n                                { 0, 1, 2, 3, 4, 5 },\n                                'Daily Collection Activity - CLEAN'[Hour]\n                            ),\n                            'Daily Collection Activity - CLEAN'[Reason] = \"Fullness\",\n                            _SiteCans\n                        ),\n                            CALCULATE (\n                            COUNTROWS (\n                                'Daily Collection Activity - CLEAN'\n                            ),\n                            REMOVEFILTERS ( 'Calendar' ),\n                            TREATAS (\n                                { _Yesterday },\n                                'Daily Collection Activity - CLEAN'[Date]\n                            ),\n                            TREATAS (\n                                { _CurrentHour },\n                                'Daily Collection Activity - CLEAN'[Hour]\n                            ),\n                            'Daily Collection Activity - CLEAN'[Reason] = \"Fullness\",\n                            _SiteCans\n                        )\n                        ),\n                        0\n                    ),\n\n            \"Age\",\n                VAR _CurrentHour = [Value]\n                RETURN\n                    COALESCE (\n                        IF (\n                            _CurrentHour = 0,\n                            CALCULATE (\n                            COUNTROWS (\n                                'Daily Collection Activity - CLEAN'\n                            ),\n                            REMOVEFILTERS ( 'Calendar' ),\n                            TREATAS (\n                                { _Yesterday },\n                                'Daily Collection Activity - CLEAN'[Date]\n                            ),\n                            TREATAS (\n                                { 0, 1, 2, 3, 4, 5 },\n                                'Daily Collection Activity - CLEAN'[Hour]\n                            ),\n                            'Daily Collection Activity - CLEAN'[Reason] = \"Age\",\n                            _SiteCans\n                        ),\n                            CALCULATE (\n                            COUNTROWS (\n                                'Daily Collection Activity - CLEAN'\n                            ),\n                            REMOVEFILTERS ( 'Calendar' ),\n                            TREATAS (\n                                { _Yesterday },\n                                'Daily Collection Activity - CLEAN'[Date]\n                            ),\n                            TREATAS (\n                                { _CurrentHour },\n                                'Daily Collection Activity - CLEAN'[Hour]\n                            ),\n                            'Daily Collection Activity - CLEAN'[Reason] = \"Age\",\n                            _SiteCans\n                        )\n                        ),\n                        0\n                    )\n        )\n\n    VAR _WithTotal =\n        ADDCOLUMNS (\n            _HourlyBase,\n            \"Total\",\n                [Fullness] + [Age]\n        )\n\n    VAR _RawMax =\n        MAXX (\n            _WithTotal,\n            [Total]\n        )\n\n    VAR _AxisMax =\n        MAX ( 1, _RawMax )\n\n    VAR _AxisMid =\n        ROUNDUP (\n            DIVIDE (\n                _AxisMax,\n                2,\n                0\n            ),\n            0\n        )\n\n    VAR _Scaled =\n        ADDCOLUMNS (\n            _WithTotal,\n\n            \"FullnessHeight\",\n                VAR _Fullness = [Fullness]\n                RETURN\n                    IF (\n                        _Fullness = 0,\n                        0,\n                        MAX (\n                            2,\n                            ROUND (\n                                DIVIDE (\n                                    _Fullness,\n                                    _AxisMax,\n                                    0\n                                ) * 215,\n                                0\n                            )\n                        )\n                    ),\n\n            \"AgeHeight\",\n                VAR _Age = [Age]\n                RETURN\n                    IF (\n                        _Age = 0,\n                        0,\n                        MAX (\n                            2,\n                            ROUND (\n                                DIVIDE (\n                                    _Age,\n                                    _AxisMax,\n                                    0\n                                ) * 215,\n                                0\n                            )\n                        )\n                    ),\n\n            \"TotalHeight\",\n                VAR _Total = [Total]\n                RETURN\n                    IF (\n                        _Total = 0,\n                        0,\n                        ROUND (\n                            DIVIDE (\n                                _Total,\n                                _AxisMax,\n                                0\n                            ) * 215,\n                            0\n                        )\n                    ),\n\n            \"AxisMax\",\n                _AxisMax,\n\n            \"AxisMid\",\n                _AxisMid\n        )\n\nEVALUATE\n\nSELECTCOLUMNS (\n    _Scaled,\n    \"Hour\", [Hour],\n    \"HourLabel\", [HourLabel],\n    \"Fullness\", [Fullness],\n    \"Age\", [Age],\n    \"Total\", [Total],\n    \"FullnessHeight\", [FullnessHeight],\n    \"AgeHeight\", [AgeHeight],\n    \"TotalHeight\", [TotalHeight],\n    \"AxisMax\", [AxisMax],\n    \"AxisMid\", [AxisMid]\n)\n\nORDER BY\n    [Hour] ASC",
+              "specification/serializerSettings/includeNulls": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+              "connectionName": "shared_powerbi",
+              "operationId": "ExecuteDatasetQuery"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Query_-_Top_5_Cans": {
+          "runAfter": {
+            "Apply_to_each_-_Hours": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000014"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "groupid": "<YOUR_POWERBI_WORKSPACE_ID>",
+              "datasetid": "<YOUR_POWERBI_DATASET_ID>",
+              "specification/query": "DEFINE\n\n    /* =========================================================\n       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<\n       (NORTH CAMPUS)\n       A can is IN SCOPE when EITHER\n         - 'Can Locations'[Site] matches a value in _ScopeSiteValues\n           (case-insensitive), OR\n         - 'Can Locations'[Can Name] starts with a prefix in\n           _ScopeNamePrefixes (case-insensitive, after TRIM).\n       ASSUMED VALUES - confirm with diagnostic_site_values.dax.\n       To use the Site column only:  set _ScopeNamePrefixes = { \"~\" }\n       To use prefixes only:         set _ScopeSiteValues   = { \"~\" }\n       ========================================================= */\n\n    VAR _ScopeSiteValues =\n        { \"North Campus\" }\n\n    VAR _ScopeNamePrefixes =\n        { \"NC-\" }\n\n    VAR _SiteCans =\n        FILTER (\n            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),\n            VAR _ScopeCanName =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], \"\" ) ) )\n            VAR _ScopeSite =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], \"\" ) ) )\n            RETURN\n                NOT ISEMPTY (\n                    FILTER (\n                        _ScopeSiteValues,\n                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite\n                            && _ScopeSite <> \"\"\n                    )\n                )\n                    || NOT ISEMPTY (\n                        FILTER (\n                            _ScopeNamePrefixes,\n                            LEN ( TRIM ( [Value] ) ) > 0\n                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )\n                                    = UPPER ( TRIM ( [Value] ) )\n                        )\n                    )\n        )\n\n    VAR _Yesterday =\n        TODAY () - 1\n\n    VAR _NextDate =\n        _Yesterday + 1\n\n\n    VAR _CanData =\n        CALCULATETABLE (\n            SUMMARIZECOLUMNS (\n                'Can Locations'[Can Name],\n                'Can Locations'[Zone],\n\n                \"Collections\",\n                    [Fullness Collections],\n\n                \"GuestUses\",\n                    CALCULATE (\n                        SUM (\n                            'Can Metrics'[Hopper Count]\n                        ),\n\n                        'Can Metrics'[Metric Method]\n                            = \"API V2 Collection Interval\",\n\n                        'Can Metrics'[Message Time]\n                            >= _Yesterday,\n\n                        'Can Metrics'[Message Time]\n                            < _NextDate\n                    )\n            ),\n\n            REMOVEFILTERS (\n                'Calendar'\n            ),\n\n            TREATAS (\n                { _Yesterday },\n                'Daily Collection Activity - CLEAN'[Date]\n            ),\n\n            _SiteCans\n        )\n\n\n    VAR _ValidCans =\n        FILTER (\n            _CanData,\n\n            NOT ISBLANK (\n                [Collections]\n            )\n                && [Collections] > 0\n        )\n\n\n    VAR _Top5 =\n        TOPN (\n            5,\n\n            _ValidCans,\n\n            [Collections],\n            DESC,\n\n            'Can Locations'[Can Name],\n            ASC\n        )\n\n\nEVALUATE\n    _Top5\n\nORDER BY\n    [Collections] DESC,\n    'Can Locations'[Can Name] ASC",
+              "specification/serializerSettings/includeNulls": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+              "connectionName": "shared_powerbi",
+              "operationId": "ExecuteDatasetQuery"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "ZoneRows": {
+          "runAfter": {
+            "Query_-_Zones": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000015"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "ZoneRows",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "HourRows": {
+          "runAfter": {
+            "Query_-_Hours": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000016"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "HourRows",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "TopCanRows": {
+          "runAfter": {
+            "Query_-_Top_5_Cans": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000017"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "TopCanRows",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "Apply_to_each_-_Top_5_Cans": {
+          "foreach": "@body('Query_-_Top_5_Cans')?['firstTableRows']",
+          "actions": {
+            "Append_to_string_variable": {
+              "metadata": {
+                "operationMetadataId": "00000000-0000-0000-0000-000000000018"
+              },
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "TopCanRows",
+                "value": "<tr>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:600;vertical-align:middle;\">\n    @{item()?['Can Locations[Can Name]']}\n  </td>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;\">\n    @{item()?['Can Locations[Zone]']}\n  </td>\n  <td align=\"right\" valign=\"middle\" style=\"padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:700;text-align:right;white-space:nowrap;vertical-align:middle;\">\n    @{formatNumber(coalesce(item()?['[Collections]'],0),'#,##0')}\n  </td>\n  <td align=\"right\" valign=\"middle\" style=\"padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;text-align:right;white-space:nowrap;vertical-align:middle;\">\n    @{formatNumber(coalesce(item()?['[GuestUses]'],0),'#,##0')}\n  </td>\n</tr>"
+              }
+            }
+          },
+          "runAfter": {
+            "TopCanRows": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-000000000019"
+          },
+          "type": "Foreach"
+        },
+        "Apply_to_each_-_Hours": {
+          "foreach": "@body('Query_-_Hours')?['firstTableRows']",
+          "actions": {
+            "Append_to_string_variable_2": {
+              "metadata": {
+                "operationMetadataId": "00000000-0000-0000-0000-00000000001a"
+              },
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "HourRows",
+                "value": "<td width=\"5.26%\" align=\"center\" valign=\"bottom\" style=\"width:5.26%;padding:0 1px;vertical-align:bottom;text-align:center;\">\n<table role=\"presentation\" width=\"100%\" height=\"215\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;height:215px;border-collapse:collapse;\">\n<tr>\n<td height=\"215\" align=\"center\" valign=\"bottom\" style=\"height:215px;padding:0;text-align:center;vertical-align:bottom;\">\n<table role=\"presentation\" width=\"12\" height=\"215\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" align=\"center\" style=\"width:12px;height:215px;margin:0 auto;background:#EEF2F6;border-collapse:collapse;\">\n<!-- EMPTY TRACK -->\n<tr>\n<td height=\"@{sub(215,int(coalesce(item()?['[TotalHeight]'],0)))}\" bgcolor=\"#EEF2F6\" style=\"height:@{sub(215,int(coalesce(item()?['[TotalHeight]'],0)))}px;padding:0;background:#EEF2F6;font-size:0;line-height:0;\">\n&nbsp;\n</td>\n</tr>\n<!-- AGE -->\n<tr>\n<td height=\"@{int(coalesce(item()?['[AgeHeight]'],0))}\" bgcolor=\"#FFD43B\" style=\"height:@{int(coalesce(item()?['[AgeHeight]'],0))}px;padding:0;background:#FFD43B;background-image:linear-gradient(#FFD43B,#FFD43B);font-size:0;line-height:0;\">\n@{if(greater(int(coalesce(item()?['[AgeHeight]'],0)),0),'&nbsp;','')}\n</td>\n</tr>\n<!-- FULLNESS -->\n<tr>\n<td height=\"@{int(coalesce(item()?['[FullnessHeight]'],0))}\" bgcolor=\"#D64545\" style=\"height:@{int(coalesce(item()?['[FullnessHeight]'],0))}px;padding:0;background:#D64545;font-size:0;line-height:0;\">\n@{if(greater(int(coalesce(item()?['[FullnessHeight]'],0)),0),'&nbsp;','')}\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</table>\n</td>"
+              }
+            }
+          },
+          "runAfter": {
+            "HourRows": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-00000000001b"
+          },
+          "type": "Foreach"
+        },
+        "Apply_to_each_-_Zones": {
+          "foreach": "@body('Query_-_Zones')?['firstTableRows']",
+          "actions": {
+            "Append_to_string_variable_1": {
+              "metadata": {
+                "operationMetadataId": "00000000-0000-0000-0000-00000000001c"
+              },
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "ZoneRows",
+                "value": "<tr>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:600;vertical-align:middle;\">\n    @{item()?['[OperationalArea]']}\n  </td>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;\">\n    @{item()?['[Zone]']}\n  </td>\n  <td align=\"right\" valign=\"middle\" style=\"padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:700;text-align:right;white-space:nowrap;vertical-align:middle;\">\n    @{formatNumber(coalesce(item()?['[Collections]'],0),'#,##0')}\n  </td>\n  <td align=\"right\" valign=\"middle\" style=\"padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;text-align:right;vertical-align:middle;\">\n    @{coalesce(item()?['[PeakStart]'],'—')}\n  </td>\n</tr>"
+              }
+            }
+          },
+          "runAfter": {
+            "ZoneRows": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-00000000001d"
+          },
+          "type": "Foreach"
+        },
+        "Send_an_email_(V2)": {
+          "runAfter": {
+            "Graph_-_Send_Draft": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-00000000001e"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "emailMessage/To": "ops-team@example.com;ops-leads@example.com;analytics@example.com",
+              "emailMessage/Subject": "@concat('North Campus Daily Compacting Can Recap | ', formatDateTime(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[ReportDate]'],'MMMM d, yyyy'))",
+              "emailMessage/Body": "<p class=\"editor-paragraph\">@{replace(outputs('Compose_-_Daily_Operations_Email'), 'cid:site-operations-logo', concat('data:image/png;base64,', outputs('Compose_-_Logo_Base64')))}</p>",
+              "emailMessage/Attachments": [
+                {
+                  "Name": "@concat('NC Daily Recap ', formatDateTime(convertFromUtc(utcNow(),'Eastern Standard Time'),'yyyy-MM-dd'), '.pdf')",
+                  "ContentBytes": "@body('Convert_file')"
+                }
+              ],
+              "emailMessage/Importance": "Normal"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+              "connectionName": "shared_office365",
+              "operationId": "SendEmailV2"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Query_-_Top_5_Zones": {
+          "runAfter": {
+            "Apply_to_each_-_Top_5_Cans": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "groupid": "<YOUR_POWERBI_WORKSPACE_ID>",
+              "datasetid": "<YOUR_POWERBI_DATASET_ID>",
+              "specification/query": "DEFINE\n\n    /* =========================================================\n       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<\n       (NORTH CAMPUS)\n       A can is IN SCOPE when EITHER\n         - 'Can Locations'[Site] matches a value in _ScopeSiteValues\n           (case-insensitive), OR\n         - 'Can Locations'[Can Name] starts with a prefix in\n           _ScopeNamePrefixes (case-insensitive, after TRIM).\n       ASSUMED VALUES - confirm with diagnostic_site_values.dax.\n       To use the Site column only:  set _ScopeNamePrefixes = { \"~\" }\n       To use prefixes only:         set _ScopeSiteValues   = { \"~\" }\n       ========================================================= */\n\n    VAR _ScopeSiteValues =\n        { \"North Campus\" }\n\n    VAR _ScopeNamePrefixes =\n        { \"NC-\" }\n\n    VAR _SiteCans =\n        FILTER (\n            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),\n            VAR _ScopeCanName =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], \"\" ) ) )\n            VAR _ScopeSite =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], \"\" ) ) )\n            RETURN\n                NOT ISEMPTY (\n                    FILTER (\n                        _ScopeSiteValues,\n                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite\n                            && _ScopeSite <> \"\"\n                    )\n                )\n                    || NOT ISEMPTY (\n                        FILTER (\n                            _ScopeNamePrefixes,\n                            LEN ( TRIM ( [Value] ) ) > 0\n                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )\n                                    = UPPER ( TRIM ( [Value] ) )\n                        )\n                    )\n        )\n\n    VAR _Yesterday =\n        TODAY () - 1\n\n    VAR _ZoneData =\n        CALCULATETABLE (\n            SUMMARIZECOLUMNS (\n                'Can Locations'[Zone],\n\n                \"Collections\",\n                    [Fullness Collections]\n            ),\n\n            REMOVEFILTERS ( 'Calendar' ),\n\n            TREATAS (\n                { _Yesterday },\n                'Daily Collection Activity - CLEAN'[Date]\n            ),\n\n            _SiteCans\n        )\n\n    VAR _ValidZones =\n        FILTER (\n            _ZoneData,\n            NOT ISBLANK ( 'Can Locations'[Zone] )\n                && NOT ISBLANK ( [Collections] )\n                && [Collections] > 0\n        )\n\n    VAR _Top5 =\n        TOPN (\n            5,\n            _ValidZones,\n            [Collections], DESC,\n            'Can Locations'[Zone], ASC\n        )\n\nEVALUATE\n\nSELECTCOLUMNS (\n    _Top5,\n\n    \"Zone\",\n        'Can Locations'[Zone],\n\n    \"Collections\",\n        [Collections]\n)\n\nORDER BY\n    [Collections] DESC,\n    [Zone] ASC",
+              "specification/serializerSettings/includeNulls": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+              "connectionName": "shared_powerbi",
+              "operationId": "ExecuteDatasetQuery"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "TopZoneRows": {
+          "runAfter": {
+            "Query_-_Top_5_Zones": [
+              "Succeeded"
+            ]
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "TopZoneRows",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "Apply_to_each": {
+          "foreach": "@body('Query_-_Top_5_Zones')?['firstTableRows']",
+          "actions": {
+            "Append_to_string_variable_3": {
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "TopZoneRows",
+                "value": "<tr>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;\">\n    @{coalesce(item()?['[Zone]'],'—')}\n  </td>\n  <td align=\"right\" valign=\"middle\" style=\"padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:700;text-align:right;white-space:nowrap;vertical-align:middle;\">\n    @{formatNumber(coalesce(item()?['[Collections]'],0),'#,##0')}\n  </td>\n</tr>"
+              }
+            }
+          },
+          "runAfter": {
+            "TopZoneRows": [
+              "Succeeded"
+            ]
+          },
+          "type": "Foreach"
+        },
+        "Query_-_Active_Work_Orders": {
+          "runAfter": {
+            "Apply_to_each_-_Zone_Pairs": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "groupid": "<YOUR_POWERBI_WORKSPACE_ID>",
+              "datasetid": "<YOUR_POWERBI_DATASET_ID>",
+              "specification/query": "DEFINE\n\n    /* =========================================================\n       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<\n       (NORTH CAMPUS)\n       A can is IN SCOPE when EITHER\n         - 'Can Locations'[Site] matches a value in _ScopeSiteValues\n           (case-insensitive), OR\n         - 'Can Locations'[Can Name] starts with a prefix in\n           _ScopeNamePrefixes (case-insensitive, after TRIM).\n       ASSUMED VALUES - confirm with diagnostic_site_values.dax.\n       To use the Site column only:  set _ScopeNamePrefixes = { \"~\" }\n       To use prefixes only:         set _ScopeSiteValues   = { \"~\" }\n       ========================================================= */\n\n    VAR _ScopeSiteValues =\n        { \"North Campus\" }\n\n    VAR _ScopeNamePrefixes =\n        { \"NC-\" }\n\n    VAR _SiteCans =\n        FILTER (\n            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),\n            VAR _ScopeCanName =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], \"\" ) ) )\n            VAR _ScopeSite =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], \"\" ) ) )\n            RETURN\n                NOT ISEMPTY (\n                    FILTER (\n                        _ScopeSiteValues,\n                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite\n                            && _ScopeSite <> \"\"\n                    )\n                )\n                    || NOT ISEMPTY (\n                        FILTER (\n                            _ScopeNamePrefixes,\n                            LEN ( TRIM ( [Value] ) ) > 0\n                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )\n                                    = UPPER ( TRIM ( [Value] ) )\n                        )\n                    )\n        )\n\n    VAR _Today =\n        TODAY ()\n\n    VAR _OpenWorkOrders =\n        FILTER (\n            'Maintenance',\n            'Maintenance'[Asset Type] = \"Compacting Can\"\n                && CONTAINSSTRING (\n                    LOWER (\n                        TRIM (\n                            COALESCE (\n                                'Maintenance'[Status],\n                                \"\"\n                            )\n                        )\n                    ),\n                    \"progress\"\n                )\n        )\n\n    VAR _Prepared =\n        ADDCOLUMNS (\n            _OpenWorkOrders,\n\n            \"@SerialNumber\",\n                VAR _SerialText =\n                    TRIM (\n                        COALESCE (\n                            'Maintenance'[Can Serial #] & \"\",\n                            \"\"\n                        )\n                    )\n                RETURN\n                    IF (\n                        _SerialText = \"\",\n                        BLANK (),\n                        IFERROR (\n                            VALUE ( _SerialText ),\n                            BLANK ()\n                        )\n                    ),\n\n            \"@OpenAge\",\n                IF (\n                    ISBLANK ( 'Maintenance'[Date Submitted] ),\n                    BLANK (),\n                    MAX (\n                        0,\n                        DATEDIFF (\n                            'Maintenance'[Date Submitted],\n                            _Today,\n                            DAY\n                        )\n                    )\n                )\n        )\n\n    VAR _SiteSerials =\n        CALCULATETABLE (\n            VALUES ( 'Can Locations'[Serial] ),\n            _SiteCans\n        )\n\n    VAR _SiteOnly =\n        FILTER (\n            _Prepared,\n            VAR _Serial =\n                [@SerialNumber]\n            RETURN\n                NOT ISBLANK ( _Serial )\n                    && _Serial IN _SiteSerials\n        )\n\nEVALUATE\nSELECTCOLUMNS (\n    _SiteOnly,\n    \"Serial\", 'Maintenance'[Can Serial #],\n    \"Can\", 'Maintenance'[Can Name],\n    \"Submitted\", 'Maintenance'[Date Submitted],\n    \"Issue\", 'Maintenance'[Maintenance Issue],\n    \"OpenAge\", [@OpenAge]\n)\nORDER BY\n    [Submitted] ASC,\n    [Serial] ASC",
+              "specification/serializerSettings/includeNulls": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+              "connectionName": "shared_powerbi",
+              "operationId": "ExecuteDatasetQuery"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "WorkOrderRows": {
+          "runAfter": {
+            "Query_-_Active_Work_Orders": [
+              "Succeeded"
+            ]
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "WorkOrderRows",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "Apply_to_each_1": {
+          "foreach": "@body('Query_-_Active_Work_Orders')?['firstTableRows']",
+          "actions": {
+            "Append_to_string_variable_4": {
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "WorkOrderRows",
+                "value": "<tr>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 5px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#1B2B3A;font-weight:600;vertical-align:middle;\">\n    @{coalesce(item()?['[Serial]'],'—')}\n  </td>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 5px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#1B2B3A;font-weight:600;vertical-align:middle;\">\n    @{coalesce(item()?['[Can]'],'—')}\n  </td>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 5px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;\">\n    @{if(empty(item()?['[Submitted]']),'—',formatDateTime(item()?['[Submitted]'],'MM/dd/yy'))}\n  </td>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 5px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;\">\n    @{coalesce(item()?['[Issue]'],'—')}\n  </td>\n  <td align=\"right\" valign=\"middle\" style=\"padding:8px 5px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#1B2B3A;font-weight:700;text-align:right;white-space:nowrap;vertical-align:middle;\">\n    @{if(equals(item()?['[OpenAge]'],null),'—',concat(string(item()?['[OpenAge]']),'d'))}\n  </td>\n</tr>"
+              }
+            }
+          },
+          "runAfter": {
+            "WorkOrderRows": [
+              "Succeeded"
+            ]
+          },
+          "type": "Foreach"
+        },
+        "Compose_-_Daily_Operations_Email": {
+          "runAfter": {
+            "Apply_to_each_1": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "00000000-0000-0000-0000-00000000001f"
+          },
+          "type": "Compose",
+          "inputs": "<div style=\"margin:0;padding:0;background:#EEF1F5;width:100%;font-family:'Segoe UI',Arial,Helvetica,sans-serif;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" bgcolor=\"#EEF1F5\" style=\"width:100%;margin:0;padding:0;background:#EEF1F5;border-collapse:collapse;\">\n<tr>\n<td align=\"center\" style=\"padding:24px 8px 32px 8px;\">\n<!--[if mso]><table role=\"presentation\" width=\"680\" align=\"center\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\"><tr><td><![endif]-->\n<table role=\"presentation\" width=\"100%\" align=\"center\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" bgcolor=\"#EEF1F5\" style=\"width:100%;max-width:680px;margin:0 auto;border-collapse:collapse;\">\n\n<!-- ===================== HEADER ===================== -->\n<tr>\n<td height=\"4\" bgcolor=\"#4FB3D9\" style=\"height:4px;background:#4FB3D9;font-size:0;line-height:0;border-radius:8px 8px 0 0;\">&nbsp;</td>\n</tr>\n<tr>\n<td bgcolor=\"#0B2A4A\" style=\"padding:22px 20px 8px 20px;background:#0B2A4A;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;border-collapse:collapse;\">\n<tr>\n<td class=\"hdr-title\" valign=\"top\" style=\"vertical-align:top;padding-right:10px;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:15px;font-weight:700;letter-spacing:1.2px;color:#4FB3D9;text-transform:uppercase;\">NORTH CAMPUS</div>\n<div class=\"brief-title\" style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:26px;line-height:32px;font-weight:700;color:#FFFFFF;padding-top:6px;\">Daily Operations Brief</div>\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:15px;font-weight:600;color:#B9CBE0;padding-top:6px;\">Operational data for: <span style=\"text-transform:none;letter-spacing:.3px;\">@{if(empty(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[ReportDate]']),'',formatDateTime(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[ReportDate]'],'dddd, MMMM d, yyyy'))}</span></div>\n</td>\n<td class=\"hdr-logo\" width=\"140\" align=\"right\" valign=\"top\" style=\"width:140px;text-align:right;vertical-align:top;\">\n<img src=\"cid:site-operations-logo\" width=\"140\" height=\"27\" alt=\"North Campus Operations\" border=\"0\" style=\"display:block;width:140px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;margin:0 0 0 auto;\" />\n</td>\n</tr>\n</table>\n</td>\n</tr>\n\n<!-- ===================== DAILY SNAPSHOT (KPI tiles) ===================== -->\n<tr>\n<td bgcolor=\"#0B2A4A\" style=\"padding:10px 14px 16px 14px;background:#0B2A4A;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;border-collapse:separate;border-spacing:0;\">\n<colgroup><col width=\"48.5%\" style=\"width:48.5%;\"><col width=\"3%\" style=\"width:3%;\"><col width=\"48.5%\" style=\"width:48.5%;\"></colgroup>\n<tr>\n<td colspan=\"3\" valign=\"top\" bgcolor=\"#14395F\" style=\"background:#14395F;border:1px solid #4A7FB0;border-radius:8px;padding:12px 12px 12px 12px;vertical-align:top;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:.3px;color:#B9CBE0;text-transform:uppercase;\">Fullness Collections</div>\n<div style=\"padding-top:4px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:26px;line-height:30px;font-weight:700;color:#FFFFFF;white-space:nowrap;\">@{formatNumber(coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[FullnessCollections]'],0),'#,##0')}</div>\n<div style=\"padding-top:4px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:600;color:@{if(equals(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[FullnessTrendDirection]'],'Up'),'#F28B82',if(equals(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[FullnessTrendDirection]'],'Down'),'#81C784','#C4D2E2'))};\">@{coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[FullnessTrendText]'],'—')}</div>\n</td>\n</tr>\n<tr><td colspan=\"3\" height=\"10\" style=\"height:10px;font-size:0;line-height:0;\">&nbsp;</td></tr>\n<tr>\n<td width=\"48.5%\" valign=\"top\" bgcolor=\"#14395F\" style=\"width:48.5%;background:#14395F;border:1px solid #4A7FB0;border-radius:8px;padding:12px 12px 12px 12px;vertical-align:top;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:.3px;color:#B9CBE0;text-transform:uppercase;\">Aged Collections</div>\n<div style=\"padding-top:4px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:18px;line-height:22px;font-weight:700;color:#FFFFFF;white-space:nowrap;\">@{formatNumber(coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[AgedCollections]'],0),'#,##0')}</div>\n</td>\n<td width=\"3%\" style=\"width:3%;font-size:0;line-height:0;\">&nbsp;</td>\n<td width=\"48.5%\" valign=\"top\" bgcolor=\"#14395F\" style=\"width:48.5%;background:#14395F;border:1px solid #4A7FB0;border-radius:8px;padding:12px 12px 12px 12px;vertical-align:top;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:.3px;color:#B9CBE0;text-transform:uppercase;\">Guest Uses</div>\n<div style=\"padding-top:4px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:18px;line-height:22px;font-weight:700;color:#FFFFFF;white-space:nowrap;\">@{formatNumber(coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[GuestUses]'],0),'#,##0')}</div>\n</td>\n</tr>\n<tr><td colspan=\"3\" height=\"10\" style=\"height:10px;font-size:0;line-height:0;\">&nbsp;</td></tr>\n<tr>\n<td width=\"48.5%\" valign=\"top\" bgcolor=\"#14395F\" style=\"width:48.5%;background:#14395F;border:1px solid #4A7FB0;border-radius:8px;padding:12px 12px 12px 12px;vertical-align:top;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:.3px;color:#B9CBE0;text-transform:uppercase;\">Active Cans</div>\n<div style=\"padding-top:4px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:18px;line-height:22px;font-weight:700;color:#FFFFFF;white-space:nowrap;\">@{formatNumber(coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[ActiveCans]'],0),'#,##0')}</div>\n</td>\n<td width=\"3%\" style=\"width:3%;font-size:0;line-height:0;\">&nbsp;</td>\n<td width=\"48.5%\" valign=\"top\" bgcolor=\"#14395F\" style=\"width:48.5%;background:#14395F;border:1px solid #4A7FB0;border-radius:8px;padding:12px 12px 12px 12px;vertical-align:top;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:.3px;color:#B9CBE0;text-transform:uppercase;\">Highest This Week</div>\n<div style=\"padding-top:4px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:20px;line-height:24px;font-weight:700;color:#FFFFFF;white-space:nowrap;\">@{formatNumber(coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[WeekHighCollections]'],0),'#,##0')}</div>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n\n<tr><td height=\"20\" style=\"height:20px;font-size:0;line-height:0;\">&nbsp;</td></tr>\n\n<!-- ===================== HIGHEST CAN DEMAND ===================== -->\n<tr>\n<td style=\"padding:0 0 16px 0;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" bgcolor=\"#FFFFFF\" style=\"width:100%;background:#FFFFFF;border:1px solid #E3E8EE;border-radius:8px;border-collapse:separate;page-break-inside:avoid;break-inside:avoid;\">\n<tr>\n<td style=\"padding:16px 14px 14px 14px;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;border-collapse:collapse;\">\n<tr>\n<td valign=\"bottom\" style=\"vertical-align:bottom;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.2px;color:#1F7FA8;text-transform:uppercase;\">Demand Overview</div>\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:17px;line-height:22px;font-weight:700;color:#0B2A4A;\">Highest Can Demand</div>\n</td>\n</tr>\n</table>\n<table class=\"recap-rows\" role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"table-layout:fixed;width:100%;border-collapse:collapse;margin-top:12px;\"><colgroup><col width=\"28%\" style=\"width:28%;\" /><col width=\"29%\" style=\"width:29%;\" /><col width=\"25%\" style=\"width:25%;\" /><col width=\"18%\" style=\"width:18%;\" /></colgroup>\n<tr>\n<th width=\"28%\" align=\"left\" bgcolor=\"#0B2A4A\" style=\"width:28%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Can</th>\n<th width=\"29%\" align=\"left\" bgcolor=\"#0B2A4A\" style=\"width:29%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Zone</th>\n<th width=\"25%\" align=\"right\" bgcolor=\"#0B2A4A\" style=\"width:25%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:right;\">Collections</th>\n<th width=\"18%\" align=\"right\" bgcolor=\"#0B2A4A\" style=\"width:18%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:right;\">Uses</th>\n</tr>\n@{if(empty(variables('TopCanRows')),'<tr><td colspan=\"4\" style=\"padding:12px 8px;border-bottom:1px solid #E3E8EE;font-family:''Segoe UI'',Arial,Helvetica,sans-serif;font-size:12px;line-height:17px;color:#5B6B7C;text-align:center;\">No fullness collections recorded yesterday</td></tr>',variables('TopCanRows'))}\n</table>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n\n<!-- ===================== HOURLY DEMAND ===================== -->\n<tr>\n<td style=\"padding:0 0 16px 0;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" bgcolor=\"#FFFFFF\" style=\"width:100%;background:#FFFFFF;border:1px solid #E3E8EE;border-radius:8px;border-collapse:separate;page-break-inside:avoid;break-inside:avoid;\">\n<tr>\n<td style=\"padding:16px 14px 14px 14px;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;border-collapse:collapse;\">\n<tr>\n<td valign=\"bottom\" style=\"vertical-align:bottom;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.2px;color:#1F7FA8;text-transform:uppercase;\">Demand Overview</div>\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:17px;line-height:22px;font-weight:700;color:#0B2A4A;\">Hourly Demand</div>\n</td>\n<td align=\"right\" valign=\"bottom\" style=\"text-align:right;vertical-align:bottom;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;color:#5B6B7C;\">12A&#8211;5A + 6 AM &#8211; 11 PM</td>\n</tr>\n</table>\n<table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"border-collapse:collapse;margin-top:10px;\">\n<tr>\n<td width=\"10\" valign=\"middle\" bgcolor=\"#D64545\" style=\"width:10px;height:10px;background:#D64545;font-size:0;line-height:0;\">&nbsp;</td>\n<td valign=\"middle\" style=\"padding-left:6px;padding-right:18px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;color:#1B2B3A;white-space:nowrap;\">Fullness <b style=\"color:#0B2A4A;\">@{formatNumber(coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[FullnessCollections]'],0),'#,##0')}</b></td>\n<td width=\"10\" valign=\"middle\" bgcolor=\"#FFD43B\" style=\"width:10px;height:10px;background:#FFD43B;background-image:linear-gradient(#FFD43B,#FFD43B);font-size:0;line-height:0;\">&nbsp;</td>\n<td valign=\"middle\" style=\"padding-left:6px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;color:#1B2B3A;white-space:nowrap;\">Age <b style=\"color:#0B2A4A;\">@{formatNumber(coalesce(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[AgedCollections]'],0),'#,##0')}</b></td>\n</tr>\n</table>\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;margin-top:12px;border-collapse:collapse;table-layout:fixed;\">\n<tr>\n<td width=\"34\" valign=\"top\" style=\"width:34px;padding-right:6px;vertical-align:top;\">\n<table role=\"presentation\" width=\"100%\" height=\"215\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;height:215px;border-collapse:collapse;\">\n<tr>\n<td height=\"20\" align=\"right\" valign=\"top\" style=\"height:20px;text-align:right;vertical-align:top;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:12px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">@{formatNumber(coalesce(first(body('Query_-_Hours')?['firstTableRows'])?['[AxisMax]'],0),'#,##0')}</td>\n</tr>\n<tr>\n<td height=\"175\" align=\"right\" valign=\"middle\" style=\"height:175px;text-align:right;vertical-align:middle;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:12px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">@{formatNumber(coalesce(first(body('Query_-_Hours')?['firstTableRows'])?['[AxisMid]'],0),'#,##0')}</td>\n</tr>\n<tr>\n<td height=\"20\" align=\"right\" valign=\"bottom\" style=\"height:20px;text-align:right;vertical-align:bottom;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:12px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">0</td>\n</tr>\n</table>\n</td>\n<td valign=\"bottom\" style=\"vertical-align:bottom;border-left:1px solid #C9D3DE;\">\n<table role=\"presentation\" width=\"100%\" height=\"215\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;height:215px;table-layout:fixed;border-collapse:collapse;\">\n<tr>\n@{variables('HourRows')}\n</tr>\n</table>\n</td>\n</tr>\n<tr>\n<td style=\"padding:0;font-size:0;line-height:0;\">&nbsp;</td>\n<td style=\"height:1px;padding:0;border-top:1px solid #C9D3DE;font-size:0;line-height:0;\">&nbsp;</td>\n</tr>\n</table>\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;margin-top:5px;table-layout:fixed;border-collapse:collapse;\">\n<tr>\n<td width=\"40\" style=\"width:40px;padding:0;font-size:0;line-height:0;\">&nbsp;</td>\n<td>\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;table-layout:fixed;border-collapse:collapse;\">\n<tr>\n<td width=\"21.05%\" align=\"left\" style=\"width:21.05%;padding:0;text-align:left;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">12A&#8211;5A</td>\n<td width=\"15.79%\" align=\"left\" style=\"width:15.79%;padding:0;text-align:left;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">9A</td>\n<td width=\"15.79%\" align=\"left\" style=\"width:15.79%;padding:0;text-align:left;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">12P</td>\n<td width=\"15.79%\" align=\"left\" style=\"width:15.79%;padding:0;text-align:left;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">3P</td>\n<td width=\"15.79%\" align=\"left\" style=\"width:15.79%;padding:0;text-align:left;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">6P</td>\n<td width=\"15.79%\" align=\"left\" style=\"width:15.79%;padding:0;text-align:left;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:600;color:#5B6B7C;white-space:nowrap;\">9P</td>\n</tr>\n</table>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n\n<!-- ===================== ZONE DEMAND ===================== -->\n<tr>\n<td style=\"padding:0 0 16px 0;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" bgcolor=\"#FFFFFF\" style=\"width:100%;background:#FFFFFF;border:1px solid #E3E8EE;border-radius:8px;border-collapse:separate;page-break-inside:avoid;break-inside:avoid;\">\n<tr>\n<td style=\"padding:16px 14px 14px 14px;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;border-collapse:collapse;\">\n<tr>\n<td valign=\"bottom\" style=\"vertical-align:bottom;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.2px;color:#1F7FA8;text-transform:uppercase;\">Demand Overview</div>\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:17px;line-height:22px;font-weight:700;color:#0B2A4A;\">Zone Demand</div>\n</td>\n<td align=\"right\" valign=\"bottom\" style=\"text-align:right;vertical-align:bottom;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;color:#5B6B7C;\">Fullness collections</td>\n</tr>\n</table>\n<table class=\"recap-rows\" role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"table-layout:fixed;width:100%;border-collapse:collapse;margin-top:12px;\"><colgroup><col width=\"37%\" style=\"width:37%;\" /><col width=\"13%\" style=\"width:13%;\" /><col width=\"37%\" style=\"width:37%;\" /><col width=\"13%\" style=\"width:13%;\" /></colgroup>\n<tr>\n<th colspan=\"2\" align=\"left\" bgcolor=\"#0B2A4A\" style=\"padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Highest Demand</th>\n<th colspan=\"2\" align=\"left\" bgcolor=\"#0B2A4A\" style=\"padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:left;border-left:1px solid #2C4C6E;\">Lowest Demand</th>\n</tr>\n@{if(empty(variables('ZonePairRows')),'<tr><td colspan=\"4\" style=\"padding:12px 8px;border-bottom:1px solid #E3E8EE;font-family:''Segoe UI'',Arial,Helvetica,sans-serif;font-size:12px;line-height:17px;color:#5B6B7C;text-align:center;\">No zone demand data recorded yesterday</td></tr>',variables('ZonePairRows'))}\n</table>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n\n<!-- ===================== OPERATIONAL AREA PERFORMANCE ===================== -->\n<tr>\n<td style=\"padding:0 0 16px 0;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" bgcolor=\"#FFFFFF\" style=\"width:100%;background:#FFFFFF;border:1px solid #E3E8EE;border-radius:8px;border-collapse:separate;page-break-inside:avoid;break-inside:avoid;\">\n<tr>\n<td style=\"padding:16px 14px 14px 14px;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;border-collapse:collapse;\">\n<tr>\n<td valign=\"bottom\" style=\"vertical-align:bottom;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.2px;color:#1F7FA8;text-transform:uppercase;\">Operational Performance</div>\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:17px;line-height:22px;font-weight:700;color:#0B2A4A;\">Operational Area Performance</div>\n</td>\n\n</tr>\n</table>\n<table class=\"recap-rows\" role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"table-layout:fixed;width:100%;border-collapse:collapse;margin-top:12px;\"><colgroup><col width=\"28%\" style=\"width:28%;\" /><col width=\"25%\" style=\"width:25%;\" /><col width=\"24%\" style=\"width:24%;\" /><col width=\"23%\" style=\"width:23%;\" /></colgroup>\n<tr>\n<th width=\"28%\" align=\"left\" bgcolor=\"#0B2A4A\" style=\"width:28%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Operational Area</th>\n<th width=\"25%\" align=\"left\" bgcolor=\"#0B2A4A\" style=\"width:25%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Zone</th>\n<th width=\"24%\" align=\"right\" bgcolor=\"#0B2A4A\" style=\"width:24%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:right;\">Collections</th>\n<th width=\"23%\" align=\"right\" bgcolor=\"#0B2A4A\" style=\"width:23%;padding:8px 8px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.5px;color:#FFFFFF;text-transform:uppercase;text-align:right;\">Daily Peak</th>\n</tr>\n@{if(empty(variables('ZoneRows')),'<tr><td colspan=\"4\" style=\"padding:12px 8px;border-bottom:1px solid #E3E8EE;font-family:''Segoe UI'',Arial,Helvetica,sans-serif;font-size:12px;line-height:17px;color:#5B6B7C;text-align:center;\">No operational area activity recorded yesterday</td></tr>',variables('ZoneRows'))}\n</table>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n\n<!-- ===================== ACTIVE WORK ORDERS ===================== -->\n<tr>\n<td style=\"padding:0 0 16px 0;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" bgcolor=\"#FFFFFF\" style=\"width:100%;background:#FFFFFF;border:1px solid #E3E8EE;border-radius:8px;border-collapse:separate;page-break-inside:avoid;break-inside:avoid;\">\n<tr>\n<td style=\"padding:16px 14px 14px 14px;\">\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;border-collapse:collapse;\">\n<tr>\n<td valign=\"bottom\" style=\"vertical-align:bottom;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.2px;color:#1F7FA8;text-transform:uppercase;\">Exceptions &amp; Actions</div>\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:17px;line-height:22px;font-weight:700;color:#0B2A4A;\">Active Work Orders</div>\n</td>\n<td align=\"right\" valign=\"bottom\" style=\"text-align:right;vertical-align:bottom;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;color:#5B6B7C;\">Open maintenance</td>\n</tr>\n</table>\n<table class=\"recap-rows\" role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"table-layout:fixed;width:100%;border-collapse:collapse;margin-top:12px;\"><colgroup><col width=\"19%\" style=\"width:19%;\" /><col width=\"23%\" style=\"width:23%;\" /><col width=\"20%\" style=\"width:20%;\" /><col width=\"22%\" style=\"width:22%;\" /><col width=\"16%\" style=\"width:16%;\" /></colgroup>\n<tr>\n<th align=\"left\" width=\"19%\" bgcolor=\"#0B2A4A\" style=\"width:19%;padding:8px 5px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.2px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Serial</th>\n<th align=\"left\" width=\"23%\" bgcolor=\"#0B2A4A\" style=\"width:23%;padding:8px 5px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.2px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Can</th>\n<th align=\"left\" width=\"20%\" bgcolor=\"#0B2A4A\" style=\"width:20%;padding:8px 5px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.2px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Submitted</th>\n<th align=\"left\" width=\"22%\" bgcolor=\"#0B2A4A\" style=\"width:22%;padding:8px 5px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.2px;color:#FFFFFF;text-transform:uppercase;text-align:left;\">Issue</th>\n<th align=\"right\" width=\"16%\" bgcolor=\"#0B2A4A\" style=\"width:16%;padding:8px 5px;background:#0B2A4A;border-bottom:2px solid #4FB3D9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.2px;color:#FFFFFF;text-transform:uppercase;text-align:right;\">Open Age</th>\n</tr>\n@{if(empty(variables('WorkOrderRows')),'<tr><td colspan=\"5\" style=\"padding:12px 8px;border-bottom:1px solid #E3E8EE;font-family:''Segoe UI'',Arial,Helvetica,sans-serif;font-size:12px;line-height:17px;color:#5B6B7C;text-align:center;\">No active work orders</td></tr>',variables('WorkOrderRows'))}\n</table>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n\n<!-- ===================== QUICK LINKS ===================== -->\n<tr>\n<td style=\"padding:4px 0 0 0;\">\n<div style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.2px;color:#5B6B7C;text-transform:uppercase;padding-bottom:8px;\">Quick Links</div>\n<!--[if mso]>\n<table role=\"presentation\" width=\"680\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:680px;table-layout:fixed;border-collapse:collapse;\">\n<tr>\n<td width=\"216\" height=\"44\" align=\"center\" valign=\"middle\" bgcolor=\"#0B2A4A\" style=\"width:216px;height:44px;padding:0;background:#0B2A4A;text-align:center;vertical-align:middle;mso-line-height-rule:exactly;line-height:44px;\"><a href=\"https://example.com/forms/maintenance-request\" target=\"_blank\" style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:44px;font-weight:700;color:#FFFFFF;text-decoration:none;white-space:nowrap;\">Maintenance Request</a></td>\n<td width=\"16\" style=\"width:16px;font-size:0;line-height:0;\">&nbsp;</td>\n<td width=\"216\" height=\"44\" align=\"center\" valign=\"middle\" bgcolor=\"#0B2A4A\" style=\"width:216px;height:44px;padding:0;background:#0B2A4A;text-align:center;vertical-align:middle;mso-line-height-rule:exactly;line-height:44px;\"><a href=\"https://example.com/forms/change-intake\" target=\"_blank\" style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:44px;font-weight:700;color:#FFFFFF;text-decoration:none;white-space:nowrap;\">Change Intake</a></td>\n<td width=\"16\" style=\"width:16px;font-size:0;line-height:0;\">&nbsp;</td>\n<td width=\"216\" height=\"44\" align=\"center\" valign=\"middle\" bgcolor=\"#0B2A4A\" style=\"width:216px;height:44px;padding:0;background:#0B2A4A;text-align:center;vertical-align:middle;mso-line-height-rule:exactly;line-height:44px;\"><a href=\"https://app.powerbi.com/groups/&lt;YOUR_WORKSPACE_ID&gt;/reports/&lt;YOUR_REPORT_ID&gt;\" target=\"_blank\" style=\"font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:44px;font-weight:700;color:#FFFFFF;text-decoration:none;white-space:nowrap;\">Ops Dashboard</a></td>\n</tr>\n</table>\n<![endif]-->\n<!--[if !mso]><!-->\n<style type=\"text/css\">.recap-rows > tbody > tr:nth-child(even) > td{background-color:#F3F6FA!important;}.card-avoid{page-break-inside:avoid;break-inside:avoid;}@media only screen and (max-width:520px){.hdr-title{display:block!important;width:100%!important;max-width:100%!important;padding-right:0!important;box-sizing:border-box!important;}.hdr-logo{display:block!important;width:100%!important;max-width:100%!important;text-align:left!important;padding-top:10px!important;box-sizing:border-box!important;}.hdr-logo img{margin:0!important;}.brief-title{font-size:22px!important;line-height:28px!important;}.ql-row{display:block!important;width:100%!important;}.ql-btn{display:block!important;width:100%!important;}.ql-gap{display:block!important;width:100%!important;height:10px!important;line-height:10px!important;}}</style>\n<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"width:100%;table-layout:fixed;border-collapse:collapse;\">\n<tr class=\"ql-row\">\n<td class=\"ql-btn\" width=\"32%\" height=\"44\" align=\"center\" valign=\"middle\" bgcolor=\"#0B2A4A\" style=\"width:32%;height:44px;padding:0;background:#0B2A4A;border-radius:6px;text-align:center;vertical-align:middle;\"><a href=\"https://example.com/forms/maintenance-request\" target=\"_blank\" style=\"display:block;height:44px;line-height:44px;padding:0 6px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;color:#FFFFFF;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;\">Maintenance Request</a></td>\n<td class=\"ql-gap\" width=\"2%\" style=\"width:2%;font-size:0;line-height:0;\">&nbsp;</td>\n<td class=\"ql-btn\" width=\"32%\" height=\"44\" align=\"center\" valign=\"middle\" bgcolor=\"#0B2A4A\" style=\"width:32%;height:44px;padding:0;background:#0B2A4A;border-radius:6px;text-align:center;vertical-align:middle;\"><a href=\"https://example.com/forms/change-intake\" target=\"_blank\" style=\"display:block;height:44px;line-height:44px;padding:0 6px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;color:#FFFFFF;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;\">Change Intake</a></td>\n<td class=\"ql-gap\" width=\"2%\" style=\"width:2%;font-size:0;line-height:0;\">&nbsp;</td>\n<td class=\"ql-btn\" width=\"32%\" height=\"44\" align=\"center\" valign=\"middle\" bgcolor=\"#0B2A4A\" style=\"width:32%;height:44px;padding:0;background:#0B2A4A;border-radius:6px;text-align:center;vertical-align:middle;\"><a href=\"https://app.powerbi.com/groups/&lt;YOUR_WORKSPACE_ID&gt;/reports/&lt;YOUR_REPORT_ID&gt;\" target=\"_blank\" style=\"display:block;height:44px;line-height:44px;padding:0 6px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;color:#FFFFFF;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;\">Ops Dashboard</a></td>\n</tr>\n</table>\n<!--<![endif]-->\n</td>\n</tr>\n\n</table>\n<!--[if mso]></td></tr></table><![endif]-->\n</td>\n</tr>\n</table>\n</div>"
+        },
+        "Query_-_Lowest_5_Zones": {
+          "runAfter": {
+            "Apply_to_each": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "groupid": "<YOUR_POWERBI_WORKSPACE_ID>",
+              "datasetid": "<YOUR_POWERBI_DATASET_ID>",
+              "specification/query": "DEFINE\n\n    /* =========================================================\n       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<\n       (NORTH CAMPUS)\n       A can is IN SCOPE when EITHER\n         - 'Can Locations'[Site] matches a value in _ScopeSiteValues\n           (case-insensitive), OR\n         - 'Can Locations'[Can Name] starts with a prefix in\n           _ScopeNamePrefixes (case-insensitive, after TRIM).\n       ASSUMED VALUES - confirm with diagnostic_site_values.dax.\n       To use the Site column only:  set _ScopeNamePrefixes = { \"~\" }\n       To use prefixes only:         set _ScopeSiteValues   = { \"~\" }\n       ========================================================= */\n\n    VAR _ScopeSiteValues =\n        { \"North Campus\" }\n\n    VAR _ScopeNamePrefixes =\n        { \"NC-\" }\n\n    VAR _SiteCans =\n        FILTER (\n            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),\n            VAR _ScopeCanName =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], \"\" ) ) )\n            VAR _ScopeSite =\n                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], \"\" ) ) )\n            RETURN\n                NOT ISEMPTY (\n                    FILTER (\n                        _ScopeSiteValues,\n                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite\n                            && _ScopeSite <> \"\"\n                    )\n                )\n                    || NOT ISEMPTY (\n                        FILTER (\n                            _ScopeNamePrefixes,\n                            LEN ( TRIM ( [Value] ) ) > 0\n                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )\n                                    = UPPER ( TRIM ( [Value] ) )\n                        )\n                    )\n        )\n\n    VAR _Yesterday =\n        TODAY () - 1\n\n    VAR _ZoneData =\n        CALCULATETABLE (\n            SUMMARIZECOLUMNS (\n                'Can Locations'[Zone],\n                \"Collections\", [Fullness Collections]\n            ),\n            REMOVEFILTERS ( 'Calendar' ),\n            TREATAS (\n                { _Yesterday },\n                'Daily Collection Activity - CLEAN'[Date]\n            ),\n            _SiteCans\n        )\n\n    VAR _ValidZones =\n        FILTER (\n            _ZoneData,\n            NOT ISBLANK ( 'Can Locations'[Zone] )\n                && NOT ISBLANK ( [Collections] )\n                && [Collections] > 0\n        )\n\n    VAR _Bottom5 =\n        TOPN (\n            5,\n            _ValidZones,\n            [Collections], ASC,\n            'Can Locations'[Zone], ASC\n        )\n\nEVALUATE\n    _Bottom5\n\nORDER BY\n    [Collections] ASC,\n    'Can Locations'[Zone] ASC",
+              "specification/serializerSettings/includeNulls": false
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+              "connectionName": "shared_powerbi",
+              "operationId": "ExecuteDatasetQuery"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "LowZoneRows": {
+          "runAfter": {
+            "Query_-_Lowest_5_Zones": [
+              "Succeeded"
+            ]
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "LowZoneRows",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "Apply_to_each_-_Lowest_5_Zones": {
+          "foreach": "@outputs('Query_-_Lowest_5_Zones')?['body/firstTableRows']",
+          "actions": {
+            "Append_to_string_variable_5": {
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "LowZoneRows",
+                "value": "<tr>\n  <td valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;\">\n    @{item()?['Can Locations[Zone]']}\n  </td>\n  <td align=\"right\" valign=\"middle\" style=\"padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:700;text-align:right;white-space:nowrap;vertical-align:middle;\">\n    @{formatNumber(coalesce(item()?['[Collections]'],0),'#,##0')}\n  </td>\n</tr>"
+              }
+            }
+          },
+          "runAfter": {
+            "LowZoneRows": [
+              "Succeeded"
+            ]
+          },
+          "type": "Foreach"
+        },
+        "Compose_-_Logo_Base64": {
+          "runAfter": {
+            "Compose_-_Daily_Operations_Email": [
+              "Succeeded"
+            ]
+          },
+          "type": "Compose",
+          "inputs": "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",
+          "description": "Static base64 of site-operations-logo-360w.png (360x70, shown at 180x35). Inline CID attachment for the header logo."
+        },
+        "Select_-_Graph_Recipients": {
+          "runAfter": {
+            "Convert_file": [
+              "Succeeded"
+            ]
+          },
+          "type": "Select",
+          "inputs": {
+            "from": "@split('ops-team@example.com;ops-leads@example.com;analytics@example.com', ';')",
+            "select": {
+              "emailAddress": {
+                "address": "@trim(item())"
+              }
+            }
+          },
+          "description": "RECIPIENTS PLACEHOLDER (generic example addresses). Same recipients as Send_an_email_(V2). Add real recipients ; separated here AND in Send_an_email_(V2) To."
+        },
+        "Compose_-_Graph_Message": {
+          "runAfter": {
+            "Select_-_Graph_Recipients": [
+              "Succeeded"
+            ]
+          },
+          "type": "Compose",
+          "inputs": {
+            "subject": "@concat('North Campus Daily Compacting Can Recap | ', formatDateTime(first(body('Query_-_Daily_KPIs')?['firstTableRows'])?['[ReportDate]'],'MMMM d, yyyy'))",
+            "importance": "normal",
+            "body": {
+              "contentType": "HTML",
+              "content": "<p class=\"editor-paragraph\">@{outputs('Compose_-_Daily_Operations_Email')}</p>"
+            },
+            "toRecipients": "@body('Select_-_Graph_Recipients')",
+            "attachments": [
+              {
+                "@@odata.type": "#microsoft.graph.fileAttachment",
+                "name": "site-operations-logo.png",
+                "contentType": "image/png",
+                "contentBytes": "@{outputs('Compose_-_Logo_Base64')}",
+                "isInline": true,
+                "contentId": "site-operations-logo"
+              },
+              {
+                "@@odata.type": "#microsoft.graph.fileAttachment",
+                "name": "@{concat('NC Daily Recap ', formatDateTime(convertFromUtc(utcNow(),'Eastern Standard Time'),'yyyy-MM-dd'), '.pdf')}",
+                "contentType": "application/pdf",
+                "contentBytes": "@{base64(body('Convert_file'))}"
+              }
+            ]
+          }
+        },
+        "Graph_-_Create_Draft": {
+          "runAfter": {
+            "Compose_-_Graph_Message": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "Uri": "https://graph.microsoft.com/v1.0/me/messages",
+              "Method": "POST",
+              "Body": "@outputs('Compose_-_Graph_Message')",
+              "ContentType": "application/json"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+              "connectionName": "shared_office365",
+              "operationId": "HttpRequest"
+            },
+            "authentication": "@parameters('$authentication')"
+          },
+          "description": "Office 365 Outlook > Send an HTTP request. Creates the message (with inline logo) in Drafts."
+        },
+        "Graph_-_Send_Draft": {
+          "runAfter": {
+            "Graph_-_Create_Draft": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "Uri": "https://graph.microsoft.com/v1.0/me/messages/@{body('Graph_-_Create_Draft')?['id']}/send",
+              "Method": "POST",
+              "ContentType": "application/json"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+              "connectionName": "shared_office365",
+              "operationId": "HttpRequest"
+            },
+            "authentication": "@parameters('$authentication')"
+          },
+          "description": "Office 365 Outlook > Send an HTTP request. Sends the draft (lands in Sent Items like before)."
+        },
+        "ZonePairRows": {
+          "runAfter": {
+            "Apply_to_each_-_Lowest_5_Zones": [
+              "Succeeded"
+            ]
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "ZonePairRows",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "Apply_to_each_-_Zone_Pairs": {
+          "foreach": "@take(createArray(0,1,2,3,4),max(length(body('Query_-_Top_5_Zones')?['firstTableRows']),length(outputs('Query_-_Lowest_5_Zones')?['body/firstTableRows'])))",
+          "actions": {
+            "Append_to_string_variable_-_Zone_Pairs": {
+              "type": "AppendToStringVariable",
+              "inputs": {
+                "name": "ZonePairRows",
+                "value": "<tr>\n<td width=\"49%\" valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;width:49%;padding:8px 8px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;word-wrap:break-word;\">@{if(less(item(),length(body('Query_-_Top_5_Zones')?['firstTableRows'])),coalesce(first(skip(body('Query_-_Top_5_Zones')?['firstTableRows'],item()))?['[Zone]'],'—'),'&nbsp;')}</td>\n<td width=\"1%\" align=\"right\" valign=\"middle\" style=\"width:1%;padding:8px 10px 8px 4px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:700;text-align:right;white-space:nowrap;vertical-align:middle;\">@{if(less(item(),length(body('Query_-_Top_5_Zones')?['firstTableRows'])),formatNumber(coalesce(first(skip(body('Query_-_Top_5_Zones')?['firstTableRows'],item()))?['[Collections]'],0),'#,##0'),'&nbsp;')}</td>\n<td width=\"49%\" valign=\"middle\" style=\"overflow-wrap:anywhere;word-break:break-word;width:49%;padding:8px 8px 8px 10px;border-left:1px solid #E3E8EE;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:400;vertical-align:middle;word-wrap:break-word;\">@{if(less(item(),length(outputs('Query_-_Lowest_5_Zones')?['body/firstTableRows'])),first(skip(outputs('Query_-_Lowest_5_Zones')?['body/firstTableRows'],item()))?['Can Locations[Zone]'],'&nbsp;')}</td>\n<td width=\"1%\" align=\"right\" valign=\"middle\" style=\"width:1%;padding:8px 10px 8px 4px;border-bottom:1px solid #E3E8EE;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;color:#1B2B3A;font-weight:700;text-align:right;white-space:nowrap;vertical-align:middle;\">@{if(less(item(),length(outputs('Query_-_Lowest_5_Zones')?['body/firstTableRows'])),formatNumber(coalesce(first(skip(outputs('Query_-_Lowest_5_Zones')?['body/firstTableRows'],item()))?['[Collections]'],0),'#,##0'),'&nbsp;')}</td>\n</tr>"
+              }
+            }
+          },
+          "runAfter": {
+            "ZonePairRows": [
+              "Succeeded"
+            ]
+          },
+          "type": "Foreach"
+        },
+        "Create_file": {
+          "runAfter": {
+            "Compose_-_Logo_Base64": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "folderPath": "/Recap PDF Temp",
+              "name": "@{concat('NC Daily Recap ', formatDateTime(convertFromUtc(utcNow(),'Eastern Standard Time'),'yyyy-MM-dd'), '.html')}",
+              "body": "@{outputs('Compose_-_Daily_Operations_Email')}"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+              "connectionName": "shared_onedriveforbusiness",
+              "operationId": "CreateFile"
+            },
+            "authentication": "@parameters('$authentication')"
+          },
+          "runtimeConfiguration": {
+            "contentTransfer": {
+              "transferMode": "Chunked"
+            }
+          }
+        },
+        "Convert_file": {
+          "runAfter": {
+            "Create_file": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "id": "@{outputs('Create_file')?['body/Id']}",
+              "type": "PDF"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+              "connectionName": "shared_onedriveforbusiness",
+              "operationId": "ConvertFile"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        },
+        "Condition_-_Delete_Temp_File_If_Created": {
+          "actions": {
+            "Delete_file": {
+              "runAfter": {},
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "id": "@body('Create_file')?['Id']"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+                  "connectionName": "shared_onedriveforbusiness",
+                  "operationId": "DeleteFile"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          },
+          "runAfter": {
+            "Send_an_email_(V2)": [
+              "Succeeded",
+              "Failed",
+              "TimedOut",
+              "Skipped"
+            ]
+          },
+          "else": {
+            "actions": {}
+          },
+          "expression": {
+            "and": [
+              {
+                "not": {
+                  "equals": [
+                    "@coalesce(outputs('Create_file')?['body']?['Id'], '')",
+                    ""
+                  ]
+                }
+              }
+            ]
+          },
+          "type": "If"
+        }
+      }
+    },
+    "connectionReferences": {
+      "shared_powerbi": {
+        "connectionName": "<YOUR_POWERBI_CONNECTION_NAME>",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_powerbi",
+        "tier": "NotSpecified",
+        "apiName": "powerbi",
+        "isProcessSimpleApiReferenceConversionAlreadyDone": false
+      },
+      "shared_office365": {
+        "connectionName": "<YOUR_OUTLOOK_CONNECTION_NAME>",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_office365",
+        "tier": "NotSpecified",
+        "apiName": "office365",
+        "isProcessSimpleApiReferenceConversionAlreadyDone": false
+      },
+      "shared_onedriveforbusiness": {
+        "connectionName": "<YOUR_ONEDRIVE_CONNECTION_NAME>",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+        "tier": "NotSpecified",
+        "apiName": "onedriveforbusiness",
+        "isProcessSimpleApiReferenceConversionAlreadyDone": false
+      }
+    },
+    "flowFailureAlertSubscribed": false,
+    "isManaged": false
+  }
+}

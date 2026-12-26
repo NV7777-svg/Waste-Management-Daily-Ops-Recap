@@ -1,0 +1,279 @@
+// 02_hourly_demand.dax  |  Flow action: Query - Hours
+// Sanitized portfolio copy. Scope values are generic (North Campus / NC-).
+
+DEFINE
+
+    /* =========================================================
+       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<
+       (NORTH CAMPUS)
+       A can is IN SCOPE when EITHER
+         - 'Can Locations'[Site] matches a value in _ScopeSiteValues
+           (case-insensitive), OR
+         - 'Can Locations'[Can Name] starts with a prefix in
+           _ScopeNamePrefixes (case-insensitive, after TRIM).
+       ASSUMED VALUES - confirm with diagnostic_site_values.dax.
+       To use the Site column only:  set _ScopeNamePrefixes = { "~" }
+       To use prefixes only:         set _ScopeSiteValues   = { "~" }
+       ========================================================= */
+
+    VAR _ScopeSiteValues =
+        { "North Campus" }
+
+    VAR _ScopeNamePrefixes =
+        { "NC-" }
+
+    VAR _SiteCans =
+        FILTER (
+            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),
+            VAR _ScopeCanName =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], "" ) ) )
+            VAR _ScopeSite =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], "" ) ) )
+            RETURN
+                NOT ISEMPTY (
+                    FILTER (
+                        _ScopeSiteValues,
+                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite
+                            && _ScopeSite <> ""
+                    )
+                )
+                    || NOT ISEMPTY (
+                        FILTER (
+                            _ScopeNamePrefixes,
+                            LEN ( TRIM ( [Value] ) ) > 0
+                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )
+                                    = UPPER ( TRIM ( [Value] ) )
+                        )
+                    )
+        )
+
+    VAR _Yesterday =
+        TODAY () - 1
+
+    VAR _Hours =
+        UNION (
+            ROW ( "Value", 0 ),
+            GENERATESERIES ( 6, 23, 1 )
+        )
+
+    VAR _HourlyBase =
+        ADDCOLUMNS (
+            _Hours,
+
+            "Hour",
+                [Value],
+
+            "HourLabel",
+                VAR _Hour = [Value]
+                VAR _DisplayHour =
+                    SWITCH (
+                        TRUE (),
+                        _Hour = 0, 12,
+                        _Hour > 12, _Hour - 12,
+                        _Hour
+                    )
+                VAR _Period =
+                    IF ( _Hour < 12, "AM", "PM" )
+                RETURN
+                    IF (
+                        _Hour = 0,
+                        "12A–5A",
+                        FORMAT ( _DisplayHour, "0" )
+                            & " "
+                            & _Period
+                    ),
+
+            "Fullness",
+                VAR _CurrentHour = [Value]
+                RETURN
+                    COALESCE (
+                        IF (
+                            _CurrentHour = 0,
+                            CALCULATE (
+                            COUNTROWS (
+                                'Daily Collection Activity - CLEAN'
+                            ),
+                            REMOVEFILTERS ( 'Calendar' ),
+                            TREATAS (
+                                { _Yesterday },
+                                'Daily Collection Activity - CLEAN'[Date]
+                            ),
+                            TREATAS (
+                                { 0, 1, 2, 3, 4, 5 },
+                                'Daily Collection Activity - CLEAN'[Hour]
+                            ),
+                            'Daily Collection Activity - CLEAN'[Reason] = "Fullness",
+                            _SiteCans
+                        ),
+                            CALCULATE (
+                            COUNTROWS (
+                                'Daily Collection Activity - CLEAN'
+                            ),
+                            REMOVEFILTERS ( 'Calendar' ),
+                            TREATAS (
+                                { _Yesterday },
+                                'Daily Collection Activity - CLEAN'[Date]
+                            ),
+                            TREATAS (
+                                { _CurrentHour },
+                                'Daily Collection Activity - CLEAN'[Hour]
+                            ),
+                            'Daily Collection Activity - CLEAN'[Reason] = "Fullness",
+                            _SiteCans
+                        )
+                        ),
+                        0
+                    ),
+
+            "Age",
+                VAR _CurrentHour = [Value]
+                RETURN
+                    COALESCE (
+                        IF (
+                            _CurrentHour = 0,
+                            CALCULATE (
+                            COUNTROWS (
+                                'Daily Collection Activity - CLEAN'
+                            ),
+                            REMOVEFILTERS ( 'Calendar' ),
+                            TREATAS (
+                                { _Yesterday },
+                                'Daily Collection Activity - CLEAN'[Date]
+                            ),
+                            TREATAS (
+                                { 0, 1, 2, 3, 4, 5 },
+                                'Daily Collection Activity - CLEAN'[Hour]
+                            ),
+                            'Daily Collection Activity - CLEAN'[Reason] = "Age",
+                            _SiteCans
+                        ),
+                            CALCULATE (
+                            COUNTROWS (
+                                'Daily Collection Activity - CLEAN'
+                            ),
+                            REMOVEFILTERS ( 'Calendar' ),
+                            TREATAS (
+                                { _Yesterday },
+                                'Daily Collection Activity - CLEAN'[Date]
+                            ),
+                            TREATAS (
+                                { _CurrentHour },
+                                'Daily Collection Activity - CLEAN'[Hour]
+                            ),
+                            'Daily Collection Activity - CLEAN'[Reason] = "Age",
+                            _SiteCans
+                        )
+                        ),
+                        0
+                    )
+        )
+
+    VAR _WithTotal =
+        ADDCOLUMNS (
+            _HourlyBase,
+            "Total",
+                [Fullness] + [Age]
+        )
+
+    VAR _RawMax =
+        MAXX (
+            _WithTotal,
+            [Total]
+        )
+
+    VAR _AxisMax =
+        MAX ( 1, _RawMax )
+
+    VAR _AxisMid =
+        ROUNDUP (
+            DIVIDE (
+                _AxisMax,
+                2,
+                0
+            ),
+            0
+        )
+
+    VAR _Scaled =
+        ADDCOLUMNS (
+            _WithTotal,
+
+            "FullnessHeight",
+                VAR _Fullness = [Fullness]
+                RETURN
+                    IF (
+                        _Fullness = 0,
+                        0,
+                        MAX (
+                            2,
+                            ROUND (
+                                DIVIDE (
+                                    _Fullness,
+                                    _AxisMax,
+                                    0
+                                ) * 215,
+                                0
+                            )
+                        )
+                    ),
+
+            "AgeHeight",
+                VAR _Age = [Age]
+                RETURN
+                    IF (
+                        _Age = 0,
+                        0,
+                        MAX (
+                            2,
+                            ROUND (
+                                DIVIDE (
+                                    _Age,
+                                    _AxisMax,
+                                    0
+                                ) * 215,
+                                0
+                            )
+                        )
+                    ),
+
+            "TotalHeight",
+                VAR _Total = [Total]
+                RETURN
+                    IF (
+                        _Total = 0,
+                        0,
+                        ROUND (
+                            DIVIDE (
+                                _Total,
+                                _AxisMax,
+                                0
+                            ) * 215,
+                            0
+                        )
+                    ),
+
+            "AxisMax",
+                _AxisMax,
+
+            "AxisMid",
+                _AxisMid
+        )
+
+EVALUATE
+
+SELECTCOLUMNS (
+    _Scaled,
+    "Hour", [Hour],
+    "HourLabel", [HourLabel],
+    "Fullness", [Fullness],
+    "Age", [Age],
+    "Total", [Total],
+    "FullnessHeight", [FullnessHeight],
+    "AgeHeight", [AgeHeight],
+    "TotalHeight", [TotalHeight],
+    "AxisMax", [AxisMax],
+    "AxisMid", [AxisMid]
+)
+
+ORDER BY
+    [Hour] ASC

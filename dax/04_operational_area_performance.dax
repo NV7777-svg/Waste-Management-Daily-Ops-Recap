@@ -1,0 +1,138 @@
+// 04_operational_area_performance.dax  |  Flow action: Query - Zones
+// Sanitized portfolio copy. Scope values are generic (North Campus / NC-).
+
+DEFINE
+
+    /* =========================================================
+       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<
+       (NORTH CAMPUS)
+       A can is IN SCOPE when EITHER
+         - 'Can Locations'[Site] matches a value in _ScopeSiteValues
+           (case-insensitive), OR
+         - 'Can Locations'[Can Name] starts with a prefix in
+           _ScopeNamePrefixes (case-insensitive, after TRIM).
+       ========================================================= */
+
+    VAR _ScopeSiteValues =
+        { "North Campus" }
+
+    VAR _ScopeNamePrefixes =
+        { "NC-" }
+
+    VAR _SiteCans =
+        FILTER (
+            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),
+            VAR _ScopeCanName =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], "" ) ) )
+            VAR _ScopeSite =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], "" ) ) )
+            RETURN
+                NOT ISEMPTY (
+                    FILTER (
+                        _ScopeSiteValues,
+                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite
+                            && _ScopeSite <> ""
+                    )
+                )
+                    || NOT ISEMPTY (
+                        FILTER (
+                            _ScopeNamePrefixes,
+                            LEN ( TRIM ( [Value] ) ) > 0
+                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )
+                                    = UPPER ( TRIM ( [Value] ) )
+                        )
+                    )
+        )
+
+VAR _Yesterday = TODAY () - 1
+VAR _YesterdayByZone =
+ CALCULATETABLE (
+ SUMMARIZECOLUMNS ( 'Can Locations'[Zone], "Collections", COUNTROWS ( 'Daily Collection Activity - CLEAN' ) ),
+ REMOVEFILTERS ( 'Calendar' ),
+ TREATAS ( { _Yesterday }, 'Daily Collection Activity - CLEAN'[Date] ),
+ 'Daily Collection Activity - CLEAN'[Reason] = "Fullness",
+ _SiteCans
+ )
+VAR _Mapped =
+ ADDCOLUMNS (
+ _YesterdayByZone,
+ "OperationalArea",
+ VAR _Zone = 'Can Locations'[Zone]
+ VAR _Area =
+ CALCULATE (
+ MAX ( 'Can Locations'[Site Operational Area] ),
+ _SiteCans,
+ 'Can Locations'[Zone] = _Zone
+ )
+ RETURN COALESCE ( _Area, "North Campus" )
+ )
+VAR _HourlyDay =
+ CALCULATETABLE (
+ SUMMARIZECOLUMNS (
+ 'Can Locations'[Zone],
+ 'Daily Collection Activity - CLEAN'[Hour],
+ "PeakCollections", COUNTROWS ( 'Daily Collection Activity - CLEAN' )
+ ),
+ REMOVEFILTERS ( 'Calendar' ),
+ TREATAS ( { _Yesterday }, 'Daily Collection Activity - CLEAN'[Date] ),
+ 'Daily Collection Activity - CLEAN'[Reason] = "Fullness",
+ _SiteCans
+ )
+VAR _WithPeakHour =
+ ADDCOLUMNS (
+ _Mapped,
+ "PeakHour",
+ VAR _CurrentZone = 'Can Locations'[Zone]
+ VAR _ZoneHours =
+ FILTER (
+ _HourlyDay,
+ 'Can Locations'[Zone] = _CurrentZone
+ && NOT ISBLANK ( 'Daily Collection Activity - CLEAN'[Hour] )
+ && NOT ISBLANK ( [PeakCollections] )
+ && [PeakCollections] > 0
+ )
+ VAR _TopHour = TOPN ( 1, _ZoneHours, [PeakCollections], DESC, 'Daily Collection Activity - CLEAN'[Hour], ASC )
+ RETURN MAXX ( _TopHour, 'Daily Collection Activity - CLEAN'[Hour] )
+ )
+VAR _WithPeakStart =
+ ADDCOLUMNS (
+ _WithPeakHour,
+ "PeakStart",
+ VAR _PeakHour = [PeakHour]
+ VAR _NextHour = MOD ( _PeakHour + 1, 24 )
+ VAR _StartDisplayHour = SWITCH ( TRUE (), _PeakHour = 0, 12, _PeakHour > 12, _PeakHour - 12, _PeakHour )
+ VAR _EndDisplayHour = SWITCH ( TRUE (), _NextHour = 0, 12, _NextHour > 12, _NextHour - 12, _NextHour )
+ VAR _StartPeriod = IF ( _PeakHour < 12, "AM", "PM" )
+ VAR _EndPeriod = IF ( _NextHour < 12, "AM", "PM" )
+ RETURN
+ IF (
+ ISBLANK ( _PeakHour ),
+ "—",
+ FORMAT ( _StartDisplayHour, "0" ) & " " & _StartPeriod & " - " & FORMAT ( _EndDisplayHour, "0" ) & " " & _EndPeriod
+ )
+ )
+VAR _ValidZones =
+ FILTER (
+ _WithPeakStart,
+ NOT ISBLANK ( 'Can Locations'[Zone] ) && NOT ISBLANK ( [Collections] ) && [Collections] > 0
+ )
+VAR _AreaTotals =
+ GROUPBY ( _ValidZones, [OperationalArea], "AreaCollections", SUMX ( CURRENTGROUP (), [Collections] ) )
+VAR _WithAreaTotals =
+ ADDCOLUMNS (
+ _ValidZones,
+ "AreaCollections",
+ VAR _CurrentArea = [OperationalArea]
+ RETURN MAXX ( FILTER ( _AreaTotals, [OperationalArea] = _CurrentArea ), [AreaCollections] )
+ )
+
+EVALUATE
+SELECTCOLUMNS (
+ _WithAreaTotals,
+ "OperationalArea", [OperationalArea],
+ "Zone", 'Can Locations'[Zone],
+ "Collections", [Collections],
+ "PeakStart", [PeakStart],
+ "AreaCollections", [AreaCollections]
+)
+ORDER BY [AreaCollections] DESC, [OperationalArea] ASC, [Collections] DESC, [Zone] ASC

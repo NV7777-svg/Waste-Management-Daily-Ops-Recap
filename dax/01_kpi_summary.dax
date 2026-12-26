@@ -1,0 +1,385 @@
+// 01_kpi_summary.dax  |  Flow action: Query - Daily KPIs
+// Sanitized portfolio copy. Scope values are generic (North Campus / NC-).
+
+DEFINE
+
+    /* =========================================================
+       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<
+       (NORTH CAMPUS)
+       A can is IN SCOPE when EITHER
+         - 'Can Locations'[Site] matches a value in _ScopeSiteValues
+           (case-insensitive), OR
+         - 'Can Locations'[Can Name] starts with a prefix in
+           _ScopeNamePrefixes (case-insensitive, after TRIM).
+       ASSUMED VALUES - confirm with diagnostic_site_values.dax.
+       To use the Site column only:  set _ScopeNamePrefixes = { "~" }
+       To use prefixes only:         set _ScopeSiteValues   = { "~" }
+       ========================================================= */
+
+    VAR _ScopeSiteValues =
+        { "North Campus" }
+
+    VAR _ScopeNamePrefixes =
+        { "NC-" }
+
+    VAR _SiteCans =
+        FILTER (
+            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),
+            VAR _ScopeCanName =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], "" ) ) )
+            VAR _ScopeSite =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], "" ) ) )
+            RETURN
+                NOT ISEMPTY (
+                    FILTER (
+                        _ScopeSiteValues,
+                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite
+                            && _ScopeSite <> ""
+                    )
+                )
+                    || NOT ISEMPTY (
+                        FILTER (
+                            _ScopeNamePrefixes,
+                            LEN ( TRIM ( [Value] ) ) > 0
+                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )
+                                    = UPPER ( TRIM ( [Value] ) )
+                        )
+                    )
+        )
+
+
+    /* =========================================================
+       REPORT DATES
+       ========================================================= */
+
+    VAR _ReportDate =
+        TODAY () - 1
+
+    VAR _PriorDate =
+        _ReportDate - 1
+
+    VAR _NextDate =
+        _ReportDate + 1
+
+
+    /* =========================================================
+       WEEK WINDOW
+       Sunday = Start of Week
+       Saturday = End of Week
+       ========================================================= */
+
+    VAR _WeekStart =
+        _ReportDate - WEEKDAY ( _ReportDate, 1 ) + 1
+
+
+    /* =========================================================
+       ACTIVE CANS
+       Unique Serial Numbers
+       ========================================================= */
+
+    VAR _ActiveCans =
+        CALCULATE (
+            DISTINCTCOUNT ( 'Can Locations'[Serial] ),
+            FILTER (
+                'Can Locations',
+                NOT ISBLANK ( 'Can Locations'[Serial] )
+            ),
+            _SiteCans
+        )
+
+
+    /* =========================================================
+       YESTERDAY - FULLNESS
+       ========================================================= */
+
+    VAR _FullnessCollections =
+        CALCULATE (
+            [Fullness Collections],
+            REMOVEFILTERS ( 'Calendar' ),
+            TREATAS (
+                { _ReportDate },
+                'Daily Collection Activity - CLEAN'[Date]
+            ),
+            _SiteCans
+        )
+
+
+    /* =========================================================
+       YESTERDAY - AGED
+       ========================================================= */
+
+    VAR _AgedCollections =
+        CALCULATE (
+            [Total Collections],
+            REMOVEFILTERS ( 'Calendar' ),
+            TREATAS (
+                { _ReportDate },
+                'Daily Collection Activity - CLEAN'[Date]
+            ),
+            'Daily Collection Activity - CLEAN'[Reason] = "Age",
+            _SiteCans
+        )
+
+
+    /* =========================================================
+       YESTERDAY - GUEST USES
+       API V2 interval values
+       ========================================================= */
+
+    VAR _GuestUses =
+        CALCULATE (
+            SUM ( 'Can Metrics'[Hopper Count] ),
+            REMOVEFILTERS ( 'Calendar' ),
+            _SiteCans,
+            'Can Metrics'[Metric Method] = "API V2 Collection Interval",
+            'Can Metrics'[Message Time] >= _ReportDate,
+            'Can Metrics'[Message Time] < _NextDate
+        )
+
+
+    /* =========================================================
+       PRIOR DAY FULLNESS
+       ========================================================= */
+
+    VAR _PriorFullnessCollections =
+        CALCULATE (
+            [Fullness Collections],
+            REMOVEFILTERS ( 'Calendar' ),
+            TREATAS (
+                { _PriorDate },
+                'Daily Collection Activity - CLEAN'[Date]
+            ),
+            _SiteCans
+        )
+
+
+    /* =========================================================
+       FULLNESS TREND %
+       ========================================================= */
+
+    VAR _FullnessTrendPct =
+        IF (
+            NOT ISBLANK ( _PriorFullnessCollections )
+                && _PriorFullnessCollections <> 0,
+            DIVIDE (
+                _FullnessCollections - _PriorFullnessCollections,
+                _PriorFullnessCollections
+            )
+        )
+
+
+    /* =========================================================
+       FULLNESS TREND COUNT
+       Signed collection-count change vs the prior day.
+       Blank when the prior day is blank or zero, so the
+       display can show an em dash instead of a fake change.
+       ========================================================= */
+
+    VAR _FullnessTrendCount =
+        IF (
+            NOT ISBLANK ( _PriorFullnessCollections )
+                && _PriorFullnessCollections <> 0,
+            _FullnessCollections - _PriorFullnessCollections
+        )
+
+    /* =========================================================
+       FULLNESS TREND DIRECTION
+       ========================================================= */
+
+    VAR _FullnessTrendDirection =
+        SWITCH (
+            TRUE (),
+            ISBLANK ( _FullnessTrendCount ), "Flat",
+            _FullnessTrendCount > 0, "Up",
+            _FullnessTrendCount < 0, "Down",
+            "Flat"
+        )
+
+    /* =========================================================
+       FULLNESS TREND DISPLAY
+       Count change, not a percentage.
+       Examples: "▲ 12 vs prior day", "▼ 12 vs prior day",
+       "— vs prior day" (no / zero prior-day collections),
+       "— 0 vs prior day" (prior day exists and the change is 0).
+       ========================================================= */
+
+    VAR _FullnessTrendText =
+        SWITCH (
+            TRUE (),
+
+            ISBLANK ( _FullnessTrendCount ),
+                "— vs prior day",
+
+            _FullnessTrendCount > 0,
+                "▲ "
+                    & FORMAT (
+                        ABS ( _FullnessTrendCount ),
+                        "#,##0"
+                    )
+                    & " vs prior day",
+
+            _FullnessTrendCount < 0,
+                "▼ "
+                    & FORMAT (
+                        ABS ( _FullnessTrendCount ),
+                        "#,##0"
+                    )
+                    & " vs prior day",
+
+            "— 0 vs prior day"
+        )
+
+
+    /* =========================================================
+       CURRENT WEEK DATES
+       Sunday through Report Date
+       ========================================================= */
+
+    VAR _WeekDates =
+        FILTER (
+            ALL ( 'Daily Collection Activity - CLEAN'[Date] ),
+            'Daily Collection Activity - CLEAN'[Date] >= _WeekStart
+                && 'Daily Collection Activity - CLEAN'[Date] <= _ReportDate
+        )
+
+
+    /* =========================================================
+       DAILY COLLECTION TOTALS FOR CURRENT WEEK
+
+       Highest This Week =
+       Fullness + Age
+       ========================================================= */
+
+    VAR _WeekDailyTotals =
+        CALCULATETABLE (
+            SUMMARIZECOLUMNS (
+                'Daily Collection Activity - CLEAN'[Date],
+
+                "WeekCollections",
+                    CALCULATE (
+                        COUNTROWS (
+                            'Daily Collection Activity - CLEAN'
+                        ),
+                        'Daily Collection Activity - CLEAN'[Reason]
+                            IN { "Fullness", "Age" }
+                    )
+            ),
+
+            REMOVEFILTERS ( 'Calendar' ),
+
+            _WeekDates,
+
+            _SiteCans
+        )
+
+
+    /* =========================================================
+       REMOVE EMPTY DAYS
+       ========================================================= */
+
+    VAR _ValidWeekDays =
+        FILTER (
+            _WeekDailyTotals,
+            NOT ISBLANK ( [WeekCollections] )
+                && [WeekCollections] > 0
+        )
+
+
+    /* =========================================================
+       HIGHEST DAY THIS WEEK
+
+       Tie breaker:
+       Most recent date wins
+       ========================================================= */
+
+    VAR _HighestWeekDay =
+        TOPN (
+            1,
+            _ValidWeekDays,
+            [WeekCollections], DESC,
+            'Daily Collection Activity - CLEAN'[Date], DESC
+        )
+
+
+    /* =========================================================
+       HIGHEST WEEK COLLECTION COUNT
+       ========================================================= */
+
+    VAR _WeekHighCollections =
+        MAXX (
+            _HighestWeekDay,
+            [WeekCollections]
+        )
+
+
+    /* =========================================================
+       HIGHEST WEEK DATE
+       ========================================================= */
+
+    VAR _WeekHighDate =
+        MAXX (
+            _HighestWeekDay,
+            'Daily Collection Activity - CLEAN'[Date]
+        )
+
+
+    /* =========================================================
+       HIGHEST WEEK DATE LABEL
+       Example: Mon, Sep 14
+       ========================================================= */
+
+    VAR _WeekHighDateLabel =
+        IF (
+            NOT ISBLANK ( _WeekHighDate ),
+            FORMAT (
+                _WeekHighDate,
+                "ddd, MMM d"
+            ),
+            "—"
+        )
+
+
+/* =============================================================
+   OUTPUT
+   ============================================================= */
+
+EVALUATE
+
+ROW (
+
+    "ReportDate",
+        _ReportDate,
+
+    "ActiveCans",
+        COALESCE ( _ActiveCans, 0 ),
+
+    "FullnessCollections",
+        COALESCE ( _FullnessCollections, 0 ),
+
+    "AgedCollections",
+        COALESCE ( _AgedCollections, 0 ),
+
+    "GuestUses",
+        COALESCE ( _GuestUses, 0 ),
+
+    "PriorFullnessCollections",
+        COALESCE ( _PriorFullnessCollections, 0 ),
+
+    "FullnessTrendPct",
+        _FullnessTrendPct,
+
+    "FullnessTrendDirection",
+        _FullnessTrendDirection,
+
+    "FullnessTrendText",
+        _FullnessTrendText,
+
+    "WeekHighCollections",
+        COALESCE ( _WeekHighCollections, 0 ),
+
+    "WeekHighDate",
+        _WeekHighDate,
+
+    "WeekHighDateLabel",
+        _WeekHighDateLabel
+)

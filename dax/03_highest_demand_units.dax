@@ -1,0 +1,126 @@
+// 03_highest_demand_units.dax  |  Flow action: Query - Top 5 Cans
+// Sanitized portfolio copy. Scope values are generic (North Campus / NC-).
+
+DEFINE
+
+    /* =========================================================
+       SITE SCOPE  >>> THE ONLY PLACE TO EDIT SITE FILTERING <<<
+       (NORTH CAMPUS)
+       A can is IN SCOPE when EITHER
+         - 'Can Locations'[Site] matches a value in _ScopeSiteValues
+           (case-insensitive), OR
+         - 'Can Locations'[Can Name] starts with a prefix in
+           _ScopeNamePrefixes (case-insensitive, after TRIM).
+       ASSUMED VALUES - confirm with diagnostic_site_values.dax.
+       To use the Site column only:  set _ScopeNamePrefixes = { "~" }
+       To use prefixes only:         set _ScopeSiteValues   = { "~" }
+       ========================================================= */
+
+    VAR _ScopeSiteValues =
+        { "North Campus" }
+
+    VAR _ScopeNamePrefixes =
+        { "NC-" }
+
+    VAR _SiteCans =
+        FILTER (
+            ALL ( 'Can Locations'[Can Name], 'Can Locations'[Site] ),
+            VAR _ScopeCanName =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Can Name], "" ) ) )
+            VAR _ScopeSite =
+                UPPER ( TRIM ( COALESCE ( 'Can Locations'[Site], "" ) ) )
+            RETURN
+                NOT ISEMPTY (
+                    FILTER (
+                        _ScopeSiteValues,
+                        UPPER ( TRIM ( [Value] ) ) = _ScopeSite
+                            && _ScopeSite <> ""
+                    )
+                )
+                    || NOT ISEMPTY (
+                        FILTER (
+                            _ScopeNamePrefixes,
+                            LEN ( TRIM ( [Value] ) ) > 0
+                                && LEFT ( _ScopeCanName, LEN ( TRIM ( [Value] ) ) )
+                                    = UPPER ( TRIM ( [Value] ) )
+                        )
+                    )
+        )
+
+    VAR _Yesterday =
+        TODAY () - 1
+
+    VAR _NextDate =
+        _Yesterday + 1
+
+
+    VAR _CanData =
+        CALCULATETABLE (
+            SUMMARIZECOLUMNS (
+                'Can Locations'[Can Name],
+                'Can Locations'[Zone],
+
+                "Collections",
+                    [Fullness Collections],
+
+                "GuestUses",
+                    CALCULATE (
+                        SUM (
+                            'Can Metrics'[Hopper Count]
+                        ),
+
+                        'Can Metrics'[Metric Method]
+                            = "API V2 Collection Interval",
+
+                        'Can Metrics'[Message Time]
+                            >= _Yesterday,
+
+                        'Can Metrics'[Message Time]
+                            < _NextDate
+                    )
+            ),
+
+            REMOVEFILTERS (
+                'Calendar'
+            ),
+
+            TREATAS (
+                { _Yesterday },
+                'Daily Collection Activity - CLEAN'[Date]
+            ),
+
+            _SiteCans
+        )
+
+
+    VAR _ValidCans =
+        FILTER (
+            _CanData,
+
+            NOT ISBLANK (
+                [Collections]
+            )
+                && [Collections] > 0
+        )
+
+
+    VAR _Top5 =
+        TOPN (
+            5,
+
+            _ValidCans,
+
+            [Collections],
+            DESC,
+
+            'Can Locations'[Can Name],
+            ASC
+        )
+
+
+EVALUATE
+    _Top5
+
+ORDER BY
+    [Collections] DESC,
+    'Can Locations'[Can Name] ASC
