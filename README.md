@@ -6,6 +6,14 @@ A waste management operations analytics project: a scheduled Power Automate flow
 
 This is a sanitized portfolio copy. The organization is presented as **North Campus Operations** (site prefix `NC`), and all names, zones, units, and metrics are synthetic.
 
+## Run the offline reliability demo
+
+[**Synthetic model and regression tests →**](demo/README.md)
+
+A portable Python/SQLite reference model exercises effective-dated asset assignments, report-local day boundaries, source coverage, replay protection and delivery failure handling without sending email. [Synthetic inputs](demo/fixture.json) · [Expected output](demo/expected.json) · [Tests](demo/test_recap_demo.py) · [CI](.github/workflows/recap-demo.yml).
+
+The local model is separate from the Power Automate reference export. It does not modify a live semantic model or execute Power BI Service / Graph.
+
 ## Preview
 
 | Desktop (760 px) | Mobile (390 px, iPhone viewport) |
